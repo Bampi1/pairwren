@@ -52,7 +52,7 @@ leaves the choice to the tool.
 
 | | Reviewing or discussing | Building |
 |---|---|---|
-| Claude | Read files only | Edit files in the folder. Commands need **Let Claude run commands**, and then run unsandboxed (in **Settings**) |
+| Claude | Read files only | Edit files in the folder. Commands need **Let Claude run commands** in **Settings**, and then run unsandboxed |
 | ChatGPT | Codex's read-only sandbox | Codex's workspace-write sandbox |
 
 If you have not chosen a Windows sandbox in Codex's `config.toml`, Tandem asks for
