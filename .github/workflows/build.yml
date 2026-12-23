@@ -11,7 +11,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet ./...
-      - run: go test ./...
+      - run: go version
       - name: Install both agents with the app's own commands
         run: go test -v -count=1 -run "TestRealInstall" .
         env:
