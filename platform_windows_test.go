@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -38,7 +39,15 @@ func TestShellOpen(t *testing.T) {
 func TestRealInstall(t *testing.T) {
 	realInstall(t)
 	for _, agent := range []string{Claude, Codex} {
-		out, err := exec.Command("powershell.exe", "-NoProfile", "-Command", installCommand(agent)).CombinedOutput()
+		cmd := exec.Command("powershell.exe", "-NoProfile", "-Command", installCommand(agent))
+		// The workflow runs in PowerShell 7, whose module path breaks Windows
+		// PowerShell. A window the user opens does not have it.
+		for _, kv := range os.Environ() {
+			if !strings.HasPrefix(strings.ToUpper(kv), "PSMODULEPATH=") {
+				cmd.Env = append(cmd.Env, kv)
+			}
+		}
+		out, err := cmd.CombinedOutput()
 		t.Logf("%s\n%s", agent, out)
 		if err != nil {
 			t.Errorf("%s: %v", agent, err)
