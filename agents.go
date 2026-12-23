@@ -41,11 +41,12 @@ type Turn struct {
 	Agent         string
 	Dir           string
 	Prompt        string
-	Session       string // empty starts a new session
-	Model         string // empty uses the CLI's own default
-	Effort        string // empty uses the CLI's own default
-	Write         bool   // false keeps the agent read-only
-	AllowCommands bool   // Claude only: Codex runs commands inside its own sandbox
+	Session       string   // empty starts a new session
+	Model         string   // empty uses the CLI's own default
+	Effort        string   // empty uses the CLI's own default
+	Write         bool     // false keeps the agent read-only
+	Pictures      []string // image files to send with the prompt
+	AllowCommands bool     // Claude only: Codex runs commands inside its own sandbox
 }
 
 // Result is what an agent hands back at the end of its turn.
@@ -126,6 +127,9 @@ func buildArgs(t Turn, windowsSandbox bool) []string {
 		if t.Effort != "" {
 			args = append(args, "--effort", t.Effort)
 		}
+		if len(t.Pictures) > 0 {
+			args = append(args, "--input-format", "stream-json")
+		}
 		if t.Session != "" {
 			args = append(args, "--resume", t.Session)
 		}
@@ -148,6 +152,9 @@ func buildArgs(t Turn, windowsSandbox bool) []string {
 	if t.Session != "" {
 		args = append(args, "resume", t.Session)
 	}
+	for _, p := range t.Pictures {
+		args = append(args, "--image="+p)
+	}
 	return append(args, "-")
 }
 
@@ -158,7 +165,13 @@ func runCLI(ctx context.Context, t Turn, sink Sink) (Result, error) {
 	}
 	cmd := exec.CommandContext(ctx, path, buildArgs(t, codexNeedsWindowsSandbox())...)
 	cmd.Dir = t.Dir
-	cmd.Stdin = strings.NewReader(t.Prompt)
+	input := t.Prompt
+	if t.Agent == Claude && len(t.Pictures) > 0 {
+		if input, err = claudeInput(t.Prompt, t.Pictures); err != nil {
+			return Result{}, err
+		}
+	}
+	cmd.Stdin = strings.NewReader(input)
 	var stderr tail
 	cmd.Stderr = &stderr
 	prepare(cmd)

@@ -61,7 +61,7 @@ main{display:flex;flex-direction:column;min-height:0}
 .rings i.lead{left:0}.rings i.other{left:48px}
 .rings i:last-child{clip-path:inset(0 0 50% 0)}
 .user{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
-.user div{background:var(--side);border-radius:16px 16px 4px 16px;padding:10px 15px;white-space:pre-wrap;overflow-wrap:anywhere;max-width:85%}
+.user .text{background:var(--side);border-radius:16px 16px 4px 16px;padding:10px 15px;white-space:pre-wrap;overflow-wrap:anywhere;max-width:85%}
 .user small{color:var(--dim);font-size:12.5px}
 .step{position:relative;padding-left:28px}
 .step>summary{list-style:none;display:flex;gap:8px;align-items:baseline;cursor:pointer;border-radius:6px;margin-bottom:4px}
@@ -106,6 +106,21 @@ footer>*{max-width:740px;margin:0 auto}
 textarea{display:block;width:100%;border:0;background:none;resize:none;outline:0;padding:9px 11px 6px;font-size:15px;line-height:1.5;min-height:56px;max-height:200px}
 textarea:focus-visible{outline:0}
 textarea::placeholder{color:var(--dim)}
+.write{display:flex;align-items:flex-start}.write textarea{flex:1}
+#shots{display:flex;flex-wrap:wrap;gap:8px;padding:6px 6px 2px}#shots:empty{display:none}
+#shots span{position:relative}#shots img{display:block;width:64px;height:64px;object-fit:cover;border-radius:9px;border:1px solid var(--line)}
+#shots button{position:absolute;right:-6px;top:-6px;width:22px;height:22px;padding:0;border-radius:50%;display:grid;place-items:center;background:var(--ink);color:var(--bg)}
+#form.drop{border-color:var(--codex);box-shadow:0 0 0 3px color-mix(in srgb,var(--codex) 25%,transparent)}
+.pics{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;max-width:85%}
+.pics button,.shown button{padding:0;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:#fff}
+.pics img{display:block;max-width:220px;max-height:180px}
+.shown{margin:0 0 12px}.shown img{display:block;max-width:100%;max-height:380px}.shown figcaption{color:var(--dim);font-size:12.5px;margin-top:5px}
+#viewer{width:auto;max-width:96vw;max-height:96vh;padding:0;border:0;border-radius:12px;background:#fff;overflow:auto}#viewer img{display:block;max-width:96vw;max-height:94vh}#viewer:focus-visible{outline:0}
+.notice{color:var(--dim);font-size:13.5px;padding-left:28px}
+.end>span{flex:0 1 auto}.end button{flex:none;margin:-3px 0 0 6px;color:var(--ink)}
+#undoLists{max-height:46vh;overflow:auto;border-block:1px solid var(--line);margin-bottom:12px}
+#undoLists h3{font-size:13.5px;font-weight:650;margin:12px 0 4px}#undoLists ul{list-style:none;margin:0 0 12px;padding:0}#undoLists li{font:12.5px/1.7 "Cascadia Mono",Consolas,ui-monospace,monospace;margin:0;overflow-wrap:anywhere}
+#undoErr{color:var(--bad)}#undoErr:empty{display:none}
 .bar{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 .seg{display:flex;background:var(--side);border-radius:9px;padding:2px;margin:0 6px 0 2px}
 .seg label{padding:5px 11px;border-radius:7px;cursor:pointer;font-size:13px;color:var(--dim)}
@@ -163,7 +178,8 @@ dialog input[type=text]{width:100%;background:var(--bg);border:1px solid var(--l
   <div class="brand"><svg width="26" height="17" viewBox="0 0 26 17" fill="none" stroke-width="3.2" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6.6" stroke="var(--claude)"/><circle cx="17.5" cy="8.5" r="6.6" stroke="var(--codex)"/><path d="M8.5 1.9a6.6 6.6 0 0 1 6.6 6.6" stroke="var(--claude)"/></svg>Tandem</div>
   <button class="wide line" id="reset"><svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>New conversation</button>
   <section><div class="titled"><h2>Project folder</h2></div>
-    <button class="wide folder" id="pick"><svg width="18" height="16" viewBox="0 0 18 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M1.5 13V3a1 1 0 0 1 1-1h4l2 2.2h7a1 1 0 0 1 1 1V13a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1Z"/></svg><span><b id="folderName"></b><small id="folderPath"></small></span></button></section>
+    <button class="wide folder" id="pick"><svg width="18" height="16" viewBox="0 0 18 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M1.5 13V3a1 1 0 0 1 1-1h4l2 2.2h7a1 1 0 0 1 1 1V13a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1Z"/></svg><span><b id="folderName"></b><small id="folderPath"></small></span></button>
+    <button class="wide" id="undo" hidden><svg width="18" height="16" viewBox="0 0 18 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.5 2.5 6 6 9.5M3 6h7.5a4 4 0 0 1 0 8H7"/></svg><span></span></button></section>
   <div class="push"></div>
   <section><div class="titled"><h2>Accounts</h2><button class="icon" id="check" aria-label="Check accounts again" title="Check again"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7a5 5 0 1 1-1.5-3.6M12 1.2v2.6H9.4"/></svg></button></div>
     <div id="accounts"></div></section>
@@ -177,7 +193,8 @@ dialog input[type=text]{width:100%;background:var(--bg);border:1px solid var(--l
     <div id="status" hidden><i class="ring"></i><span></span></div>
     <div id="err" role="alert"></div>
     <form id="form">
-      <textarea id="task" rows="2" aria-label="Message"></textarea>
+      <div id="shots"></div>
+      <div class="write"><textarea id="task" rows="2" aria-label="Message"></textarea><button type="button" class="icon" id="attach" aria-label="Add pictures" title="Add pictures. You can also paste or drop them here."><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><rect x="2" y="3" width="14" height="12" rx="2.5"/><circle cx="6.3" cy="7" r="1.2"/><path d="m3 13.5 4-3.5 2.5 2 3-3 3.5 3"/></svg></button><input type="file" id="file" accept="image/*" multiple hidden></div>
       <div class="bar">
         <div class="seg" role="radiogroup" aria-label="What should they do?"><label><input type="radio" name="mode" value="build">Build</label><label><input type="radio" name="mode" value="discuss">Discuss</label></div>
         <button type="button" class="chip" id="leadChip" aria-haspopup="menu"></button>
@@ -198,6 +215,16 @@ dialog input[type=text]{width:100%;background:var(--bg);border:1px solid var(--l
   <div class="field switch"><div><label for="claudeCommands">Let Claude run commands</label><p>Needed for tests and builds. They run with your full Windows access, without asking. ChatGPT runs commands inside Codex's sandbox.</p></div><input type="checkbox" role="switch" id="claudeCommands"></div>
   <div class="field"><label for="dir">Folder path</label><p style="margin-bottom:8px">Type a path here if you do not want to browse for it.</p><input type="text" id="dir" spellcheck="false"></div>
   <div class="bar"><span class="plan" style="flex:1">Tandem {{version}}</span><button class="solid" id="settingsDone">Done</button></div>
+</dialog>
+
+<dialog id="viewer" aria-label="Picture"><img alt=""></dialog>
+
+<dialog id="undoBox" aria-labelledby="undoTitle">
+  <h2 id="undoTitle"></h2><p id="undoWhy"></p>
+  <div id="undoLists"></div>
+  <p class="plan" id="undoNote" style="white-space:normal"></p>
+  <p id="undoErr" role="alert"></p>
+  <div class="bar"><span style="flex:1"></span><button class="line" id="undoNo">Cancel</button><button class="solid" id="undoYes"></button></div>
 </dialog>
 
 <dialog id="setup" aria-labelledby="setupTitle">
@@ -225,9 +252,9 @@ const fail=m=>$('err').textContent=m;
 const attempt=async f=>{fail('');try{return await f()}catch(e){fail(e.message)}};
 
 let S={mode:'build',lead:'claude',rounds:3,dir:'',claudeModel:'',codexModel:'',claudeEffort:'',codexEffort:'',claudeCommands:false};
-let accounts={}, running=false, waiting=null;
+let accounts={}, running=false, waiting=null, undo={}, shots=[];
 const save=()=>api('settings',S).catch(e=>fail(e.message));
-function set(change){Object.assign(S,change);paint();save()}
+function set(change){Object.assign(S,change);paint();return save()}
 
 // ---- What the controls show ----
 const modelsOf=a=>accounts[a]?.models||[];
@@ -249,7 +276,7 @@ function paint(){
   $('hint2').textContent=(build?(S.rounds===1?' time.':' times.'):(S.rounds===1?' round':' rounds')+`, then ${names[S.lead]} writes the conclusion. No files change.`);
   const parts=S.dir.split(/[\\/]/).filter(Boolean);
   $('folderName').textContent=parts.at(-1)||'Choose a folder';$('folderPath').textContent=parts.length>1?S.dir:'';$('pick').title=S.dir;
-  $('stop').hidden=!running;
+  $('stop').hidden=!running;$('undo').disabled=running;document.querySelectorAll('.end button').forEach(b=>b.disabled=running);
   $('task').placeholder=waiting?`Answer ${names[waiting.agent]}, or pick one above`:running?'Add something while they work':build?'Describe what you want them to build':'Ask them something';
   if($('empty'))empty();
 }
@@ -257,7 +284,7 @@ for(let i=1;i<=10;i++)$('rounds').append(el('option','',String(i)));
 $('rounds').onchange=()=>set({rounds:+$('rounds').value});
 document.querySelectorAll('[name=mode]').forEach(r=>r.onchange=()=>set({mode:r.value}));
 $('swap').onclick=()=>set({lead:otherOf(S.lead)});
-const pick=()=>attempt(async()=>{const r=await api('pick',{});if(r.dir)set({dir:r.dir})});
+const pick=()=>attempt(async()=>{const r=await api('pick',{});if(r.dir){await set({dir:r.dir});loadUndo()}});
 $('pick').onclick=pick;
 
 // ---- Model menu ----
@@ -332,7 +359,7 @@ function empty(){
   if(ready)for(const t of ideas[S.mode]){const b=el('button','idea',t);b.onclick=()=>{$('task').value=t;grow();$('task').focus()};list.append(el('li','',b))}
   else for(const t of todo){const b=el('button','line small',t.label);b.onclick=t.go;const mark=tick();mark.classList.add('tick');list.append(el('li',t.done?'done':'',el('span','',t.text),t.done?mark:b))}
   box.replaceChildren(art,el('h1','',!ready?'Get set up':S.mode==='build'?'What should they build?':'What should they discuss?'),
-    el('p','',!ready?'Tandem works through your own Claude and ChatGPT accounts.':S.mode==='build'?'They can ask you questions along the way. Build changes real files, so keep a backup or use Git.':'They can ask you questions along the way, and you can join in at any time.'),list);
+    el('p','',!ready?'Tandem works through your own Claude and ChatGPT accounts.':S.mode==='build'?'They can ask you questions along the way. You can undo the last build.':'They can ask you questions along the way, and you can join in at any time.'),list);
   if(!box.isConnected)log.replaceChildren(box);
 }
 const doing=t=>({Plan:'planning','Check the plan':'checking the plan',Build:'building',Fix:'fixing things',Continue:'carrying on',Answer:'answering'}[t]||(t.startsWith('Review')?'reviewing':'writing'));
@@ -346,14 +373,23 @@ function status(){
 setInterval(status,1000);
 function setRunning(on){if(running===on)return;running=on;paint()}
 function closeAsk(answer){if(!ask)return;ask.querySelectorAll('button').forEach(b=>{b.disabled=true;if(b.dataset.answer===answer)b.classList.add('picked')});ask=null;waiting=null;paint()}
-const bubble=(text,note)=>el('div','user',el('div','',text),note?el('small','',note):null);
+const src=id=>`/api/picture/${id}?t=${token}`;
+function picture(id,alt){const i=el('img');i.src=src(id);i.alt=alt;const b=el('button','',i);b.type='button';b.title='Show larger';
+  i.onload=stick;
+  b.onclick=()=>{const v=$('viewer');v.firstChild.src=i.src;v.firstChild.alt=alt;v.showModal()};return b}
+const bubble=(e,note)=>el('div','user',e.pictures?el('div','pics',...e.pictures.map(p=>picture(p,'Your picture'))):null,e.text?el('div','text',e.text):null,note?el('small','',note):null);
+// The view follows new messages until the user scrolls up.
+let nearEnd=true,lastTop=0;
+function stick(){if(nearEnd)log.scrollTop=log.scrollHeight}
 function show(e){
-  const pinned=log.scrollHeight-log.scrollTop-log.clientHeight<90;
   if(e.type==='clear'){step=ask=waiting=null;log.replaceChildren();empty();setRunning(false);status();return}
   $('empty')?.remove();
-  if(e.type==='user'){log.append(bubble(e.text));step=null;setRunning(true)}
-  if(e.type==='note')log.append(bubble(e.text,'They get this at their next step'));
-  if(e.type==='answer'){closeAsk(e.text);log.append(bubble(e.text))}
+  if(e.type==='user'){log.append(bubble(e));step=null;setRunning(true)}
+  if(e.type==='note')log.append(bubble(e,'They get this at their next step'));
+  if(e.type==='answer'){closeAsk(e.text);log.append(bubble(e))}
+  if(e.type==='notice')log.append(el('div','notice',e.text));
+  if(e.type==='picture'&&step){const f=el('figure','shown',picture(e.pictures[0],`${names[e.agent]}'s picture of ${e.text}`),el('figcaption','',e.text));step.lastChild.append(f);tools=null}
+  if(e.type==='undo'){log.append(el('div','end',tick(),el('span','',e.text)));loadUndo()}
   if(e.type==='step'){
     step=el('details','step busy '+e.agent,el('summary','',ring(),el('span','who',names[e.agent]),el('span','what',e.text),caret()),el('div','body'));
     step.open=true;step.dataset.agent=e.agent;step.dataset.title=e.text;since=e.at;tools=null;log.append(step)}
@@ -370,12 +406,65 @@ function show(e){
     }else if(e.options)render(card,e.options.map(o=>'- '+o).join('\n'));
     log.append(card)}
   if(e.type==='stepEnd'&&step)step.classList.remove('busy');
-  if(e.type==='runEnd'){closeAsk();step=null;const d=el('div','end'+(e.ok?'':' bad'),e.ok?tick():null,el('span','',e.text));log.append(d);setRunning(false)}
+  if(e.type==='runEnd'){closeAsk();step=null;const d=el('div','end'+(e.ok?'':' bad'),e.ok?tick():null,el('span','',e.text));if(e.undo){const b=el('button','line small');b.type='button';b.onclick=openUndo;d.append(b)}log.append(d);setRunning(false);loadUndo()}
   status();
-  if(pinned)log.scrollTop=log.scrollHeight;else $('jump').hidden=false;
+  stick();if(!nearEnd)$('jump').hidden=false;
 }
-log.onscroll=()=>{if(log.scrollHeight-log.scrollTop-log.clientHeight<90)$('jump').hidden=true};
-$('jump').onclick=()=>{log.scrollTop=log.scrollHeight};
+log.onscroll=()=>{const up=log.scrollTop<lastTop-2;lastTop=log.scrollTop;nearEnd=log.scrollHeight-log.scrollTop-log.clientHeight<90||nearEnd&&!up;if(nearEnd)$('jump').hidden=true};
+$('jump').onclick=()=>{nearEnd=true;stick()};
+
+// ---- Undo. The app works out the list, and does only what the list says. ----
+async function loadUndo(){
+  try{undo=await api('undo')}catch{undo={}}
+  const b=$('undo');b.hidden=!undo.available;b.lastChild.textContent=undo.redo?'Redo last build':'Undo last build';
+  const links=[...document.querySelectorAll('.end button')];
+  links.forEach((l,i)=>{l.hidden=!undo.available||i<links.length-1;l.textContent=undo.redo?'Redo':'Undo'});
+  stick();
+}
+let undoPlan=null;
+async function fillUndo(){
+  const p=undoPlan=await api('undo/plan',{}),n=p.changes.length,of=k=>p.changes.filter(c=>c.kind===k).map(c=>c.path);
+  const files=k=>k===1?'1 file':k+' files';
+  $('undoTitle').textContent=p.redo?'Put the last build back?':'Undo the last build?';
+  $('undoWhy').textContent=n?(p.redo?'This puts the build\'s changes back in your project.':'This puts your project back to how it was before the build.'):'There is nothing to change. These files are already as they were, or you have changed them since.';
+  const list=(title,paths)=>paths.length?[el('h3','',`${title} (${paths.length})`),el('ul','',...paths.map(x=>el('li','',x)))]:[];
+  $('undoLists').replaceChildren(...list(p.redo?'Changed again':'Put back to the earlier version',of('restore')),...list(p.redo?'Added again':'Brought back',of('create')),...list(p.redo?'Removed again':'Removed, because the build added them',of('remove')),...list('Left alone, because they have changed since or cannot be read',p.skipped));
+  $('undoLists').hidden=!n&&!p.skipped.length;
+  $('undoNote').textContent=n?`Nothing else in the project changes. ${p.redo?'You can undo this again.':'You can put it all back with Redo.'}${p.redo?'':' If you edited one of these files while they were working on it, that edit goes too.'} Git history and installed packages are not touched.`:'';
+  $('undoYes').hidden=!n;$('undoYes').textContent=(p.redo?'Redo ':'Undo ')+files(n);$('undoNo').textContent=n?'Cancel':'Close';
+}
+async function openUndo(){$('undoErr').textContent='';await attempt(async()=>{await fillUndo();$('undoBox').showModal();$('undoNo').focus()})}
+$('undo').onclick=openUndo;$('undoNo').onclick=()=>$('undoBox').close();
+$('undoYes').onclick=async()=>{
+  $('undoErr').textContent='';$('undoYes').disabled=true;
+  try{await api('undo',{id:undoPlan.id});$('undoBox').close()}
+  catch(e){$('undoErr').textContent=e.message;await fillUndo().catch(()=>{})}
+  $('undoYes').disabled=false;loadUndo()};
+
+// ---- Pictures from the user. They are made smaller here, which also drops
+// hidden data such as where a photo was taken. ----
+const maxShots=6;
+async function addPictures(files){
+  files=[...files].filter(f=>f.type.startsWith('image/'));if(!files.length)return;
+  await attempt(async()=>{for(const f of files){
+    if(shots.length>=maxShots)throw new Error(`You can send up to ${maxShots} pictures at a time.`);
+    let bmp;try{bmp=await createImageBitmap(f)}catch{throw new Error(`${f.name||'That picture'} cannot be opened. Try a PNG or JPEG.`)}
+    const k=Math.min(1,2000/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(bmp.width*k));c.height=Math.max(1,Math.round(bmp.height*k));
+    const g=c.getContext('2d');g.drawImage(bmp,0,0,c.width,c.height);bmp.close();
+    const to=(t,q)=>new Promise(r=>c.toBlob(r,t,q));let b=await to('image/png');
+    if(b.size>3e6){g.globalCompositeOperation='destination-over';g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);b=await to('image/jpeg',.88)}
+    const r=await fetch('/api/picture',{method:'POST',headers:{'X-Token':token},body:b}),j=await r.json();if(!r.ok)throw new Error(j.error);
+    shots.push(j.id);paintShots()}});
+}
+function paintShots(){$('shots').replaceChildren(...shots.map((id,i)=>{const img=el('img');img.src=src(id);img.alt='Picture '+(i+1);
+  const x=el('button','','×');x.type='button';x.setAttribute('aria-label','Remove picture '+(i+1));x.onclick=()=>{shots=shots.filter(s=>s!==id);paintShots()};return el('span','',img,x)}))}
+$('attach').onclick=()=>$('file').click();
+$('file').onchange=()=>{const f=[...$('file').files];$('file').value='';addPictures(f)};
+$('task').onpaste=e=>{const f=[...e.clipboardData.files].filter(f=>f.type.startsWith('image/'));if(f.length&&!e.clipboardData.getData('text/plain')){e.preventDefault();addPictures(f)}};
+addEventListener('dragover',e=>{e.preventDefault();if(e.dataTransfer.types.includes('Files'))$('form').classList.add('drop')});
+addEventListener('dragleave',e=>{if(!e.relatedTarget)$('form').classList.remove('drop')});
+addEventListener('drop',e=>{e.preventDefault();$('form').classList.remove('drop');addPictures(e.dataTransfer.files)});
+$('viewer').onclick=()=>$('viewer').close();
 
 // ---- Accounts and setup ----
 function paintAccounts(){$('accounts').replaceChildren(...['claude','codex'].map(a=>{
@@ -415,7 +504,7 @@ $('setupDone').onclick=()=>{$('setup').close();accounts={};paintAccounts();agent
 $('check').onclick=()=>{accounts={};paintAccounts();agents()};
 $('openSettings').onclick=()=>$('settings').showModal();
 $('settingsDone').onclick=()=>$('settings').close();
-$('settings').onclose=()=>{if(!running)set({dir:$('dir').value.trim(),claudeCommands:$('claudeCommands').checked})};
+$('settings').onclose=async()=>{if(!running){await set({dir:$('dir').value.trim(),claudeCommands:$('claudeCommands').checked});loadUndo()}};
 
 // ---- Sending ----
 $('stop').onclick=()=>attempt(()=>api('stop',{}));
@@ -425,11 +514,11 @@ $('task').oninput=grow;
 $('task').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('form').requestSubmit()}};
 $('form').onsubmit=e=>{e.preventDefault();attempt(async()=>{
   const text=$('task').value;
-  if(running)await api('say',{text});else await api('run',{task:text,settings:S});
-  $('task').value='';grow();log.scrollTop=log.scrollHeight})};
+  if(running)await api('say',{text,pictures:shots});else await api('run',{task:text,settings:S,pictures:shots});
+  shots=[];paintShots();$('task').value='';grow();nearEnd=true;stick()})};
 
 paintAccounts();empty();
 attempt(async()=>{S=await api('settings');paint();
-  new EventSource('/api/events?t='+token).onmessage=m=>show(JSON.parse(m.data));agents()});
+  new EventSource('/api/events?t='+token).onmessage=m=>show(JSON.parse(m.data));loadUndo();agents()});
 </script>
 </html>

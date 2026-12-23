@@ -42,6 +42,15 @@ three questions per step.
 **You can join in.** Send a message while they work, and each of them gets it at
 the start of its next step.
 
+## Pictures
+
+**Send pictures** with the picture button, by pasting, or by dropping them on the
+window, up to six per message. Both agents see them.
+
+**They can show you pictures** of their work: an image in the project, or a picture of
+an HTML page. Tandem takes that one with Microsoft Edge, without internet access, so
+anything the page loads from the web is missing.
+
 ## Models and effort
 
 Each agent has a menu by the message box for its model and its effort, which is
@@ -59,8 +68,26 @@ If you have not chosen a Windows sandbox in Codex's `config.toml`, Tandem asks f
 `unelevated`, which needs no administrator rights but isolates less than
 `elevated`. Your own Claude Code and Codex settings still apply.
 
-Use Git or keep a backup: Tandem has no undo. An approval from the other AI is a
-second opinion, not a guarantee.
+An approval from the other AI is a second opinion, not a guarantee.
+
+## Undo
+
+**Undo last build** puts back the files that the last build changed. You see the
+list first, and you can reverse it with **Redo**.
+
+- It changes a file only if its content is still exactly what the build left. Files
+  you edited since stay as they are, and so do links and files it cannot read.
+- If one file cannot be written, it reverses the others and changes nothing.
+- It covers the project folder only, without `.git`, `node_modules`, Python virtual
+  environments and `__pycache__`. It does not undo Git commits, or what a command
+  did elsewhere on your PC.
+- An edit you make to a file while an agent is working on it counts as part of the
+  build.
+- There is no undo for folders over 1 GB or 20,000 files. Tandem tells you when a
+  build starts without it.
+
+Copies of the changed files stay in `%LOCALAPPDATA%\Tandem\undo` for your last five
+projects. For anything important, still use Git or keep a backup.
 
 ## Build from source
 
@@ -72,6 +99,8 @@ Install Go, then run `./build.sh` (in Git Bash on Windows). Run the tests with
 | `engine.go` | The workflows and prompts |
 | `agents.go` | Running each agent and reading its output |
 | `details.go` | Reading each account's plan and models |
+| `pictures.go` | Pictures to and from the agents |
+| `undo.go` | Undo and redo |
 | `server.go` | The local link between the window and the engine |
 | `ui/index.html` | The interface |
 | `platform_windows.go` | Window, folder picker, terminal |

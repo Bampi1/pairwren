@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -59,11 +60,17 @@ func (s *Server) save(v Settings) {
 	}
 }
 
+func (s *Server) dir() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settings.Dir
+}
+
 func (s *Server) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' blob:; frame-ancestors 'none'")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Write(bytes.ReplaceAll(page, []byte("{{version}}"), []byte(version)))
 	})
@@ -84,16 +91,73 @@ func (s *Server) handler() http.Handler {
 		reply(w, true, err)
 	})
 	mux.HandleFunc("POST /api/say", func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ Text string }
+		var in struct {
+			Text     string
+			Pictures []string
+		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
 			reply(w, nil, err)
 			return
 		}
-		if in.Text = strings.TrimSpace(in.Text); in.Text == "" {
+		if in.Text = strings.TrimSpace(in.Text); in.Text == "" && len(in.Pictures) == 0 {
 			reply(w, nil, errors.New("Type a message first."))
 			return
 		}
-		reply(w, true, s.engine.Say(in.Text))
+		reply(w, true, s.engine.Say(in.Text, in.Pictures...))
+	})
+	mux.HandleFunc("POST /api/picture", func(w http.ResponseWriter, r *http.Request) {
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPictureBytes))
+		if err != nil {
+			reply(w, nil, errors.New("The picture is larger than 10 MB."))
+			return
+		}
+		if s.engine.pictures == nil {
+			reply(w, nil, errors.New("Pictures are not available, because Tandem could not make a folder for them."))
+			return
+		}
+		id, err := s.engine.pictures.add(data, false)
+		reply(w, map[string]string{"id": id}, err)
+	})
+	mux.HandleFunc("GET /api/picture/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if s.engine.pictures == nil {
+			http.NotFound(w, r)
+			return
+		}
+		file, kind, ok := s.engine.pictures.find(r.PathValue("id"))
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		// An agent may have written this file, so it cannot run or load anything.
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Type", kind)
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+		http.ServeFile(w, r, file)
+	})
+	mux.HandleFunc("GET /api/undo", func(w http.ResponseWriter, r *http.Request) {
+		out := struct {
+			Available bool `json:"available"`
+			Redo      bool `json:"redo"`
+		}{}
+		if dir := s.dir(); dir != "" && s.engine.undo != nil {
+			if c := s.engine.undo.load(dir); c != nil {
+				out.Available, out.Redo = true, c.Undone
+			}
+		}
+		reply(w, out, nil)
+	})
+	mux.HandleFunc("POST /api/undo/plan", func(w http.ResponseWriter, r *http.Request) {
+		plan, err := s.engine.UndoPlan(r.Context(), s.dir())
+		reply(w, plan, err)
+	})
+	mux.HandleFunc("POST /api/undo", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ ID string }
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&in); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		reply(w, true, s.engine.Undo(s.dir(), in.ID))
 	})
 	mux.HandleFunc("GET /api/agents", func(w http.ResponseWriter, r *http.Request) { reply(w, agentStatuses(r.Context()), nil) })
 	mux.HandleFunc("GET /api/events", s.events)
@@ -101,10 +165,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/stop", func(w http.ResponseWriter, r *http.Request) { s.engine.Stop(); reply(w, true, nil) })
 	mux.HandleFunc("POST /api/reset", func(w http.ResponseWriter, r *http.Request) { reply(w, true, s.engine.Reset()) })
 	mux.HandleFunc("POST /api/pick", func(w http.ResponseWriter, r *http.Request) {
-		s.mu.Lock()
-		current := s.settings.Dir
-		s.mu.Unlock()
-		dir, err := pickFolder(current)
+		dir, err := pickFolder(s.dir())
 		reply(w, map[string]string{"dir": dir}, err)
 	})
 	mux.HandleFunc("POST /api/setup", func(w http.ResponseWriter, r *http.Request) {
@@ -144,6 +205,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Settings Settings `json:"settings"`
 		Task     string   `json:"task"`
+		Pictures []string `json:"pictures"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
 		reply(w, nil, err)
@@ -151,7 +213,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Task = strings.TrimSpace(in.Task)
 	in.Settings.Dir = strings.TrimSpace(in.Settings.Dir)
-	if in.Task == "" {
+	if in.Task == "" && len(in.Pictures) == 0 {
 		reply(w, nil, errors.New("Type a message first."))
 		return
 	}
@@ -166,7 +228,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.engine.Start(in.Settings, in.Task); err != nil {
+	if err := s.engine.Start(in.Settings, in.Task, in.Pictures...); err != nil {
 		reply(w, nil, err)
 		return
 	}

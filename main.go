@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const version = "0.2.0"
+const version = "0.2.1"
 
 func main() {
 	cfg, err := os.UserConfigDir()
@@ -19,6 +19,13 @@ func main() {
 	}
 	engine := newEngine(runCLI)
 	engine.attention = flashWindow
+	if pics, err := newPictures(); err == nil {
+		engine.pictures = pics
+		defer pics.close()
+	}
+	if cache, err := os.UserCacheDir(); err == nil { // LOCALAPPDATA, which does not sync
+		engine.undo = &undoStore{filepath.Join(cache, "Tandem", "undo")}
+	}
 	srv := newServer(engine, filepath.Join(cfg, "Tandem", "settings.json"))
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -62,7 +63,7 @@ func (s Settings) validate() error {
 type Event struct {
 	Seq   int    `json:"seq"`
 	At    int64  `json:"at"`   // milliseconds since 1970
-	Type  string `json:"type"` // user, step, text, tool, ask, answer, note, stepEnd, runEnd, clear
+	Type  string `json:"type"` // user, step, text, tool, picture, ask, answer, note, notice, undo, stepEnd, runEnd, clear
 	Agent string `json:"agent,omitempty"`
 	Text  string `json:"text,omitempty"`
 	OK    bool   `json:"ok,omitempty"`
@@ -70,6 +71,9 @@ type Event struct {
 	// For "ask": who is asked ("user" or an agent) and the suggested answers.
 	To      string   `json:"to,omitempty"`
 	Options []string `json:"options,omitempty"`
+
+	Pictures []string `json:"pictures,omitempty"` // ids
+	Undo     bool     `json:"undo,omitempty"`     // for "runEnd": this build can be undone
 }
 
 // Engine passes work between the two agents and remembers their sessions, so
@@ -89,10 +93,16 @@ type Engine struct {
 	answer   chan string         // set while an agent waits for the user
 
 	attention func() // called when an agent needs the user
+
+	pictures *pictures
+	unseen   map[string][]string // pictures each agent has not been sent yet
+	undo     *undoStore          // nil turns undo off
+	undoing  bool
+	later    []string // news for both agents when the next run starts
 }
 
 func newEngine(r Runner) *Engine {
-	return &Engine{run: r, subs: map[chan struct{}]bool{}, sessions: map[string]string{}, notes: map[string][]string{}, attention: func() {}}
+	return &Engine{run: r, unseen: map[string][]string{}, subs: map[chan struct{}]bool{}, sessions: map[string]string{}, notes: map[string][]string{}, attention: func() {}}
 }
 
 func (e *Engine) emit(ev Event) {
@@ -136,38 +146,57 @@ func (e *Engine) subscribe() (chan struct{}, func()) {
 var errBusy = errors.New("a run is already in progress")
 
 // Start begins a run in the background.
-func (e *Engine) Start(s Settings, task string) error {
+func (e *Engine) Start(s Settings, task string, pics ...string) error {
 	if err := s.validate(); err != nil {
+		return err
+	}
+	files, err := e.pictureFiles(pics)
+	if err != nil {
 		return err
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.cancel != nil {
+	if e.cancel != nil || e.undoing {
 		return errBusy
 	}
 	if e.dir != s.Dir { // sessions belong to a folder
 		e.sessions = map[string]string{}
 		e.dir = s.Dir
+		e.later = nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	e.cancel = cancel
-	e.notes = map[string][]string{}
+	e.notes, e.unseen = map[string][]string{}, map[string][]string{}
+	for _, a := range []string{Claude, Codex} {
+		if len(e.later) > 0 && e.sessions[a] != "" {
+			e.notes[a] = slices.Clone(e.later)
+		}
+		e.unseen[a] = slices.Clone(files)
+	}
+	e.later = nil
 	done := make(chan struct{})
 	e.finished = done
-	e.emitLocked(Event{Type: "user", Text: task})
+	e.emitLocked(Event{Type: "user", Text: task, Pictures: pics})
 	go func() {
 		defer close(done)
 		defer cancel()
-		msg, err := e.workflow(ctx, s, task)
+		r := &recorder{store: e.undo, c: Checkpoint{Dir: filepath.Clean(s.Dir)}, off: e.undo == nil}
+		msg, err := e.workflow(context.WithValue(ctx, recorderKey{}, r), s, withPictures(task, len(pics)))
+		if e.undo != nil {
+			r.end()
+		}
 		switch {
 		case ctx.Err() != nil:
 			msg = "Stopped. Any file changes made so far are still in the folder."
+			if r.saved {
+				msg += " You can undo them."
+			}
 		case err != nil:
 			msg = err.Error()
 		}
 		e.mu.Lock()
 		e.cancel = nil
-		e.emitLocked(Event{Type: "runEnd", Text: msg, OK: err == nil})
+		e.emitLocked(Event{Type: "runEnd", Text: msg, OK: err == nil, Undo: r.saved})
 		e.mu.Unlock()
 	}()
 	return nil
@@ -176,23 +205,118 @@ func (e *Engine) Start(s Settings, task string) error {
 // Say passes on a message the user sends during a run. If an agent is waiting
 // for an answer, this is the answer. Otherwise both agents get it at the start
 // of their next step.
-func (e *Engine) Say(text string) error {
+func (e *Engine) Say(text string, pics ...string) error {
+	files, err := e.pictureFiles(pics)
+	if err != nil {
+		return err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.cancel == nil {
 		return errors.New("The run has already finished. Send it again to start a new one.")
 	}
+	for _, a := range []string{Claude, Codex} {
+		e.unseen[a] = append(e.unseen[a], files...)
+	}
+	told := withPictures(text, len(pics))
 	if e.answer != nil {
-		e.answer <- text // has room for one, and is cleared here
+		e.answer <- told // has room for one, and is cleared here
 		e.answer = nil
-		e.emitLocked(Event{Type: "answer", Text: text})
+		e.emitLocked(Event{Type: "answer", Text: text, Pictures: pics})
 		return nil
 	}
 	for _, a := range []string{Claude, Codex} {
-		e.notes[a] = append(e.notes[a], "The user says: "+text)
+		e.notes[a] = append(e.notes[a], "The user says: "+told)
 	}
-	e.emitLocked(Event{Type: "note", Text: text})
+	e.emitLocked(Event{Type: "note", Text: text, Pictures: pics})
 	return nil
+}
+
+func (e *Engine) pictureFiles(ids []string) ([]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if e.pictures == nil {
+		return nil, errors.New("Pictures are not available, because Tandem could not make a folder for them.")
+	}
+	return e.pictures.paths(ids)
+}
+
+// withPictures tells the agents that images come with a message.
+func withPictures(text string, n int) string {
+	switch n {
+	case 0:
+		return text
+	case 1:
+		return strings.TrimSpace(text + "\n\n(The user attached a picture. You can see it in this message.)")
+	}
+	return strings.TrimSpace(fmt.Sprintf("%s\n\n(The user attached %d pictures. You can see them in this message.)", text, n))
+}
+
+func (e *Engine) takePictures(agent string) []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	files := e.unseen[agent]
+	delete(e.unseen, agent)
+	return files
+}
+
+// exclusive runs f while no run is going on, and keeps a run from starting.
+func (e *Engine) exclusive(f func() error) error {
+	e.mu.Lock()
+	if e.undo == nil {
+		e.mu.Unlock()
+		return errors.New("Undo is not available, because Tandem has no folder to keep copies in.")
+	}
+	if e.cancel != nil || e.undoing {
+		e.mu.Unlock()
+		return errBusy
+	}
+	e.undoing = true
+	e.mu.Unlock()
+	defer func() {
+		e.mu.Lock()
+		e.undoing = false
+		e.mu.Unlock()
+	}()
+	return f()
+}
+
+// UndoPlan says what an undo would do, without doing it.
+func (e *Engine) UndoPlan(ctx context.Context, dir string) (pl Plan, err error) {
+	err = e.exclusive(func() error { pl, err = e.undo.plan(ctx, dir); return err })
+	return pl, err
+}
+
+// Undo carries out the plan with this id.
+func (e *Engine) Undo(dir, id string) error {
+	return e.exclusive(func() error {
+		pl, err := e.undo.undo(context.Background(), dir, id)
+		if err != nil {
+			return err
+		}
+		did, news := "Undid the last build", "The user undid your last build. These files are back to how they were before it:"
+		if pl.Redo {
+			did, news = "Put the last build back", "The user put your last build back after undoing it. These files are as you left them again:"
+		}
+		for _, ch := range pl.Changes {
+			news += "\n- " + ch.Path + map[string]string{"remove": " (removed)", "create": " (back again)"}[ch.Kind]
+		}
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if filepath.Clean(e.dir) == filepath.Clean(dir) {
+			e.later = append(e.later, news+"\nRead files again before you rely on what you remember of them.")
+		}
+		e.emitLocked(Event{Type: "undo", Text: did + ". " + count(len(pl.Changes), "file") + " changed.", OK: true})
+		return nil
+	})
+}
+
+func count(n int, thing string) string {
+	if n == 1 {
+		return "1 " + thing
+	}
+	return fmt.Sprintf("%d %ss", n, thing)
 }
 
 func (e *Engine) tell(agent, note string) {
@@ -253,11 +377,11 @@ func (e *Engine) Stop() {
 func (e *Engine) Reset() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.cancel != nil {
+	if e.cancel != nil || e.undoing {
 		return errBusy
 	}
 	e.sessions = map[string]string{}
-	e.history = nil
+	e.history, e.later = nil, nil
 	e.emitLocked(Event{Type: "clear"})
 	return nil
 }
@@ -304,19 +428,63 @@ func (e *Engine) turn(ctx context.Context, s Settings, agent, title, prompt stri
 	}
 }
 
+type recorderKey struct{}
+
+// recordUndo keeps what undo needs around a step that may change files. If it
+// cannot, the build goes on, and the user is told that there is no undo.
+func (e *Engine) recordUndo(ctx context.Context, f func(*recorder, context.Context) error) {
+	r, _ := ctx.Value(recorderKey{}).(*recorder)
+	if r == nil {
+		return
+	}
+	err := f(r, ctx)
+	if err == nil {
+		return
+	}
+	why := "Tandem could not save a copy of the folder (" + err.Error() + ")."
+	if errors.Is(err, errTooBig) {
+		why = "the folder is over 1 GB or 20,000 files."
+	}
+	e.emit(Event{Type: "notice", Text: "You cannot undo this build, because " + why})
+}
+
+// show puts the pictures an agent asked for in the transcript.
+func (e *Engine) show(ctx context.Context, dir, agent string, all []showing) {
+	seen := map[showing]bool{}
+	for _, s := range all {
+		if seen[s] || len(seen) == maxPicturesInStep || e.pictures == nil || ctx.Err() != nil {
+			continue
+		}
+		seen[s] = true
+		id, name, err := e.pictures.show(ctx, dir, s)
+		if err != nil {
+			e.emit(Event{Type: "tool", Agent: agent, Text: "Could not show " + name + ": " + err.Error()})
+			continue
+		}
+		e.emit(Event{Type: "picture", Agent: agent, Text: name, Pictures: []string{id}})
+	}
+}
+
 // step is a single run of one agent. It returns the question the agent ended
 // with, if any.
 func (e *Engine) step(ctx context.Context, s Settings, agent, title, prompt string, write bool) (Result, *question, error) {
 	e.emit(Event{Type: "step", Agent: agent, Text: title})
-	t := Turn{Agent: agent, Dir: s.Dir, Prompt: e.takeNotes(agent) + prompt, Write: write, AllowCommands: s.ClaudeCommands, Model: s.ClaudeModel, Effort: s.ClaudeEffort}
+	t := Turn{Agent: agent, Dir: s.Dir, Pictures: e.takePictures(agent), Prompt: e.takeNotes(agent) + prompt, Write: write, AllowCommands: s.ClaudeCommands, Model: s.ClaudeModel, Effort: s.ClaudeEffort}
 	if agent == Codex {
 		t.Model, t.Effort = s.CodexModel, s.CodexEffort
 	}
 	e.mu.Lock()
 	t.Session = e.sessions[agent]
 	e.mu.Unlock()
+	if write {
+		e.recordUndo(ctx, (*recorder).before)
+	}
+	var showings []showing
 	res, err := e.run(ctx, t, func(kind, text string) {
 		if kind == "text" {
+			var more []showing
+			text, more = splitShowings(text)
+			showings = append(showings, more...)
 			text, _ = splitQuestion(text) // the question gets its own card
 			if text == "" {
 				return
@@ -329,6 +497,14 @@ func (e *Engine) step(ctx context.Context, s Settings, agent, title, prompt stri
 		e.sessions[agent] = res.Session
 		e.mu.Unlock()
 	}
+	if write {
+		// Also after Stop, so that what was changed so far can be undone.
+		late, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+		e.recordUndo(late, (*recorder).after)
+		cancel()
+	}
+	res.Text, _ = splitShowings(res.Text)
+	e.show(ctx, s.Dir, agent, showings)
 	e.emit(Event{Type: "stepEnd", Agent: agent, OK: err == nil})
 	if err != nil {
 		return res, nil, fmt.Errorf("%s could not finish: %w", displayName(agent), err)
@@ -404,7 +580,12 @@ func intro(self string) string {
 		"ASK USER: your question\n- a suggested answer\n- another suggested answer\n"+
 		"or\nASK PARTNER: your question\n"+
 		"Suggested answers are optional, short, and at most four. You will get the answer and then carry on. "+
-		"The user may also send messages while you work. Follow them, as they come from the person you both work for.\n\n",
+		"The user may also send messages while you work. Follow them, as they come from the person you both work for.\n\n"+
+		"You can show the user pictures of the work when seeing it helps more than words, such as a finished page or a choice between designs. "+
+		"Put either of these on a line of its own, with a path inside the project folder:\n"+
+		"SHOW PAGE: index.html (Tandem opens this HTML page in a browser without internet access and shows the user a picture of it)\n"+
+		"SHOW PICTURE: images/logo.png (an existing PNG, JPEG, GIF, WebP or SVG file)\n"+
+		"When you build or change something with an HTML page, show the page when you are done.\n\n",
 		displayName(self), displayName(other(self)), displayName(other(self)))
 }
 
