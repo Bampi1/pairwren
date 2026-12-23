@@ -43,6 +43,7 @@ type Turn struct {
 	Prompt        string
 	Session       string // empty starts a new session
 	Model         string // empty uses the CLI's own default
+	Effort        string // empty uses the CLI's own default
 	Write         bool   // false keeps the agent read-only
 	AllowCommands bool   // Claude only: Codex runs commands inside its own sandbox
 }
@@ -122,6 +123,9 @@ func buildArgs(t Turn, windowsSandbox bool) []string {
 		if t.Model != "" {
 			args = append(args, "--model", t.Model)
 		}
+		if t.Effort != "" {
+			args = append(args, "--effort", t.Effort)
+		}
 		if t.Session != "" {
 			args = append(args, "--resume", t.Session)
 		}
@@ -137,6 +141,9 @@ func buildArgs(t Turn, windowsSandbox bool) []string {
 	}
 	if t.Model != "" {
 		args = append(args, "--model", t.Model)
+	}
+	if t.Effort != "" {
+		args = append(args, "-c", "model_reasoning_effort="+t.Effort)
 	}
 	if t.Session != "" {
 		args = append(args, "resume", t.Session)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +19,8 @@ type Settings struct {
 	Rounds         int    `json:"rounds"`
 	ClaudeModel    string `json:"claudeModel"`
 	CodexModel     string `json:"codexModel"`
+	ClaudeEffort   string `json:"claudeEffort"`
+	CodexEffort    string `json:"codexEffort"`
 	ClaudeCommands bool   `json:"claudeCommands"`
 }
 
@@ -27,6 +30,10 @@ func defaultSettings() Settings {
 
 // The first character may not be "-", so a model name can never act as a flag.
 var modelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,99}$`)
+
+// efforts are the levels Tandem offers when a model reports them. Codex also has
+// "persistent", which keeps working by itself and does not suit taking turns.
+var efforts = []string{"minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
 
 func (s Settings) validate() error {
 	if s.Mode != "build" && s.Mode != "discuss" {
@@ -41,6 +48,11 @@ func (s Settings) validate() error {
 	for _, m := range []string{s.ClaudeModel, s.CodexModel} {
 		if m != "" && !modelName.MatchString(m) {
 			return fmt.Errorf("%q is not a valid model name", m)
+		}
+	}
+	for _, e := range []string{s.ClaudeEffort, s.CodexEffort} {
+		if e != "" && !slices.Contains(efforts, e) {
+			return fmt.Errorf("%q is not a known effort level", e)
 		}
 	}
 	return nil
@@ -296,9 +308,9 @@ func (e *Engine) turn(ctx context.Context, s Settings, agent, title, prompt stri
 // with, if any.
 func (e *Engine) step(ctx context.Context, s Settings, agent, title, prompt string, write bool) (Result, *question, error) {
 	e.emit(Event{Type: "step", Agent: agent, Text: title})
-	t := Turn{Agent: agent, Dir: s.Dir, Prompt: e.takeNotes(agent) + prompt, Write: write, AllowCommands: s.ClaudeCommands, Model: s.ClaudeModel}
+	t := Turn{Agent: agent, Dir: s.Dir, Prompt: e.takeNotes(agent) + prompt, Write: write, AllowCommands: s.ClaudeCommands, Model: s.ClaudeModel, Effort: s.ClaudeEffort}
 	if agent == Codex {
-		t.Model = s.CodexModel
+		t.Model, t.Effort = s.CodexModel, s.CodexEffort
 	}
 	e.mu.Lock()
 	t.Session = e.sessions[agent]

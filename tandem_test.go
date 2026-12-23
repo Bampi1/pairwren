@@ -123,9 +123,24 @@ func TestArgs(t *testing.T) {
 	if strings.Contains(strings.Join(buildArgs(Turn{Agent: Claude, Write: true}, false), " "), "Bash") {
 		t.Error("commands allowed without opting in")
 	}
-	got := strings.Join(buildArgs(Turn{Agent: Codex, Write: true, Session: "abc"}, false), " ")
-	if got != "exec --json --skip-git-repo-check --sandbox workspace-write resume abc -" {
+	got := strings.Join(buildArgs(Turn{Agent: Codex, Write: true, Effort: "high", Session: "abc"}, false), " ")
+	if got != "exec --json --skip-git-repo-check --sandbox workspace-write -c model_reasoning_effort=high resume abc -" {
 		t.Error(got)
+	}
+}
+
+func TestEffort(t *testing.T) {
+	if got := strings.Join(buildArgs(Turn{Agent: Claude, Effort: "max"}, false), " "); !strings.HasSuffix(got, "--effort max") {
+		t.Error(got)
+	}
+	s := defaultSettings()
+	s.ClaudeEffort, s.CodexEffort = "max", "ultra"
+	if err := s.validate(); err != nil {
+		t.Error(err)
+	}
+	s.CodexEffort = "high -c x=y"
+	if s.validate() == nil {
+		t.Error("bad effort accepted")
 	}
 }
 

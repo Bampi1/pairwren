@@ -113,9 +113,10 @@ textarea::placeholder{color:var(--dim)}
 .seg label:has(:checked){background:var(--raise);color:var(--ink);font-weight:600;box-shadow:0 1px 3px light-dark(#0002,#0006)}
 .seg label:has(:focus-visible){outline:2px solid var(--codex)}
 .seg:has(:disabled) label{cursor:default;opacity:.55}
-.chip{display:flex;align-items:center;gap:9px;padding:4px 9px;line-height:1.25;max-width:178px}
+.chip{display:flex;align-items:center;gap:9px;padding:4px 9px;line-height:1.25;max-width:232px}
 .chip small{display:block;font-size:11.5px;color:var(--dim);white-space:nowrap}
-.chip b{display:block;font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip b{display:flex;font-weight:600;font-size:13px;white-space:nowrap}
+.chip b>span{overflow:hidden;text-overflow:ellipsis}.chip b i{flex:none;white-space:pre;font-style:normal;font-weight:400}
 .chip svg{color:var(--dim)}
 .chip[aria-expanded=true]{background:var(--hover)}
 .go{margin-left:auto;display:flex;gap:6px}
@@ -123,7 +124,7 @@ textarea::placeholder{color:var(--dim)}
 #hint{color:var(--dim);font-size:12.5px;text-align:center;padding-top:9px;line-height:1.6}
 #hint select{border:1px solid var(--line);border-radius:5px;background:var(--bg);padding:0 2px}
 
-.menu{position:fixed;inset:auto;margin:0;width:308px;max-height:min(440px,70vh);overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--raise);color:var(--ink);box-shadow:var(--shadow);padding:6px}
+.menu{position:fixed;inset:auto;margin:0;width:324px;max-height:min(540px,74vh);overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--raise);color:var(--ink);box-shadow:var(--shadow);padding:6px}
 .menu header{display:flex;align-items:center;gap:9px;padding:7px 10px 9px}
 .menu header b{font-weight:650;flex:1}
 .menu button{display:flex;gap:10px;align-items:center;width:100%;padding:7px 10px}
@@ -134,6 +135,11 @@ textarea::placeholder{color:var(--dim)}
 .menu p{margin:0;padding:4px 10px 9px;color:var(--dim);font-size:13px}
 .menu hr{border:0;border-top:1px solid var(--line);margin:5px 10px}
 .menu .more{color:var(--dim)}
+.effort{position:sticky;bottom:-6px;margin:6px -6px -6px;padding:11px 16px 11px;background:var(--raise);border-top:1px solid var(--line)}
+.effort b{font-weight:650;flex:1}.effort p{padding:8px 0 0;font-size:12.5px}
+.levels{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+.menu .levels button{width:auto;padding:4px 10px;border:1px solid var(--line);font-size:13px}
+.menu .levels [aria-checked=true]{border-color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);font-weight:600}
 
 dialog{border:1px solid var(--line);border-radius:14px;background:var(--raise);color:var(--ink);padding:22px 24px;width:min(540px,92vw);box-shadow:var(--shadow)}
 dialog::backdrop{background:#0007}
@@ -149,7 +155,7 @@ dialog input[type=text]{width:100%;background:var(--bg);border:1px solid var(--l
 .switch input::after{content:"";position:absolute;width:16px;height:16px;left:3px;top:3px;border-radius:50%;background:#fff;transition:translate .15s}
 .switch input:checked{background:var(--codex)}.switch input:checked::after{translate:16px}
 #setupErr{color:var(--bad)}#setupErr:empty{display:none}
-@media(max-width:900px){body{grid-template:minmax(0,1fr)/204px minmax(0,1fr)}#log{padding-inline:18px}footer{padding-inline:18px}.chip{max-width:148px}}
+@media(max-width:900px){body{grid-template:minmax(0,1fr)/204px minmax(0,1fr)}#log{padding-inline:18px}footer{padding-inline:18px}.chip{max-width:148px;min-height:40px;padding-inline:7px;gap:7px}.chip small,.chip .dot{display:none}.chip b{flex-direction:column}}
 @media(prefers-reduced-motion:reduce){*,*::after{transition:none!important}.busy .ring{animation-duration:3s}}
 </style>
 
@@ -204,7 +210,8 @@ dialog input[type=text]{width:100%;background:var(--bg);border:1px solid var(--l
 
 <script>
 const $=id=>document.getElementById(id), token=location.hash.slice(1);
-const names={claude:'Claude',codex:'ChatGPT'}, toolNames={claude:'Claude Code',codex:'Codex'}, modelKey={claude:'claudeModel',codex:'codexModel'};
+const names={claude:'Claude',codex:'ChatGPT'}, toolNames={claude:'Claude Code',codex:'Codex'}, modelKey={claude:'claudeModel',codex:'codexModel'}, effortKey={claude:'claudeEffort',codex:'codexEffort'};
+const effortNames={minimal:'Minimal',low:'Low',medium:'Medium',high:'High',xhigh:'Extra high',max:'Max',ultra:'Ultra'};
 const otherOf=a=>a==='claude'?'codex':'claude';
 const el=(tag,cls,...kids)=>{const n=document.createElement(tag);if(cls)n.className=cls;n.append(...kids.filter(k=>k!=null));return n};
 const ring=()=>el('i','ring');
@@ -217,18 +224,20 @@ async function api(path,body){
 const fail=m=>$('err').textContent=m;
 const attempt=async f=>{fail('');try{return await f()}catch(e){fail(e.message)}};
 
-let S={mode:'build',lead:'claude',rounds:3,dir:'',claudeModel:'',codexModel:'',claudeCommands:false};
+let S={mode:'build',lead:'claude',rounds:3,dir:'',claudeModel:'',codexModel:'',claudeEffort:'',codexEffort:'',claudeCommands:false};
 let accounts={}, running=false, waiting=null;
 const save=()=>api('settings',S).catch(e=>fail(e.message));
 function set(change){Object.assign(S,change);paint();save()}
 
 // ---- What the controls show ----
 const modelsOf=a=>accounts[a]?.models||[];
-function modelLabel(a){const id=S[modelKey[a]];return modelsOf(a).find(m=>m.id===id)?.name||id||'Default'}
+const chosen=a=>modelsOf(a).find(m=>m.id===S[modelKey[a]]);
+// Effort levels differ between models, so a level the new model lacks goes back to the default.
+const keptEffort=(a,model)=>model&&!model.efforts?.includes(S[effortKey[a]])?'':S[effortKey[a]];
 function chip(node,a,role){
   node.className='chip '+a;node.dataset.agent=a;node.disabled=running;
-  node.replaceChildren(ring(),el('span','',el('small','',names[a]+' '+role),el('b','',modelLabel(a))),caret());
-  node.title='Choose the model for '+names[a];
+  node.replaceChildren(ring(),el('span','',el('small','',names[a]+' '+role),el('b','',el('span','',chosen(a)?.name||S[modelKey[a]]||'Default'),S[effortKey[a]]?el('i','',el('span','dot',' · '),effortNames[S[effortKey[a]]]):null)),caret());
+  node.title=`Choose ${names[a]}'s model and effort`;
 }
 function paint(){
   const o=otherOf(S.lead),build=S.mode==='build';
@@ -257,7 +266,7 @@ function openMenu(btn){
   const a=btn.dataset.agent,m=$('menu'),acc=accounts[a]||{},list=modelsOf(a),cur=S[modelKey[a]];
   m.className='menu '+a;m.dataset.agent=a;
   const item=x=>{const b=el('button','',el('span','',el('b','',x.name),x.description?el('small','',x.description):null),x.id===cur?tick():null);
-    b.setAttribute('role','menuitemradio');b.setAttribute('aria-checked',x.id===cur);b.onclick=()=>{m.hidePopover();set({[modelKey[a]]:x.id});btn.focus()};return b};
+    b.setAttribute('role','menuitemradio');b.setAttribute('aria-checked',x.id===cur);b.onclick=()=>{m.hidePopover();set({[modelKey[a]]:x.id,[effortKey[a]]:keptEffort(a,x)});btn.focus()};return b};
   const main=list.filter(x=>!x.older),old=list.filter(x=>x.older),head=el('header','',ring(),el('b','',names[a]),el('span','plan',acc.plan||''));
   m.replaceChildren(head,...main.map(item));
   if(!list.length)m.append(item({id:'',name:'Default',description:`The model ${toolNames[a]} is set to use`}),
@@ -265,6 +274,13 @@ function openMenu(btn){
   if(old.length){
     if(older||old.some(x=>x.id===cur))m.append(el('hr'),...old.map(item));
     else{const b=el('button','more',el('span','','Older models'),caret());b.setAttribute('role','menuitem');b.onclick=()=>{older=true;const at=main.length;openMenu(btn);m.querySelectorAll('button')[at]?.focus()};m.append(el('hr'),b)}
+  }
+  const now=chosen(a);
+  if(now?.efforts){
+    const row=el('div','levels',...['',...now.efforts].map(v=>{const b=el('button','',effortNames[v]||'Default'),on=v===S[effortKey[a]];
+      b.setAttribute('role','menuitemradio');b.setAttribute('aria-checked',on);b.onclick=()=>{m.hidePopover();set({[effortKey[a]]:v});btn.focus()};return b}));
+    row.setAttribute('role','group');row.setAttribute('aria-label','Effort');
+    m.append(el('div','effort',el('div','titled',el('b','','Effort'),effortNames[now.defaultEffort]?el('span','plan','Default is '+effortNames[now.defaultEffort]):null),row,el('p','','Higher takes longer and uses more of your limits.')));
   }
   if(!m.matches(':popover-open'))m.showPopover();
   const r=btn.getBoundingClientRect();
@@ -274,7 +290,7 @@ function openMenu(btn){
 }
 $('menu').addEventListener('toggle',e=>{if(e.newState==='closed'){older=false;document.querySelectorAll('.chip').forEach(c=>c.removeAttribute('aria-expanded'))}});
 $('menu').onkeydown=e=>{const b=[...$('menu').querySelectorAll('button')],i=b.indexOf(document.activeElement);
-  const to={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:b.length-1}[e.key];if(to!==undefined){e.preventDefault();b[(to+b.length)%b.length].focus()}};
+  const to={ArrowDown:i+1,ArrowRight:i+1,ArrowUp:i-1,ArrowLeft:i-1,Home:0,End:b.length-1}[e.key];if(to!==undefined){e.preventDefault();b[(to+b.length)%b.length].focus()}};
 for(const id of ['leadChip','otherChip'])$(id).onclick=()=>openMenu($(id));
 
 // ---- Messages. All model output is added as text, never as HTML. ----
@@ -373,7 +389,8 @@ async function agents(){
   await attempt(async()=>{
     for(const a of await api('agents')){accounts[a.agent]=a;
       const id=S[modelKey[a.agent]];
-      if(id&&a.models?.length&&!a.models.some(m=>m.id===id)){S[modelKey[a.agent]]='';save();fail(`${names[a.agent]}'s model "${id}" is not in your account's list, so it is back on Default.`)}}
+      if(id&&a.models?.length&&!a.models.some(m=>m.id===id)){S[modelKey[a.agent]]='';save();fail(`${names[a.agent]}'s model "${id}" is not in your account's list, so it is back on Default.`)}
+      const e=keptEffort(a.agent,chosen(a.agent));if(e!==S[effortKey[a.agent]]){S[effortKey[a.agent]]=e;save()}}
   });
   $('check').disabled=false;paintAccounts();paint();
 }

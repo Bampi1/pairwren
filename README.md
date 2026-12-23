@@ -42,11 +42,11 @@ three questions per step.
 **You can join in.** Send a message while they work, and each of them gets it at
 the start of its next step.
 
-## Models
+## Models and effort
 
-Each agent has a model menu by the message box. The menu and the plan name come
-from Claude Code and Codex, so they show what your account can use. **Default**
-leaves the choice to the tool.
+Each agent has a menu by the message box for its model and its effort, which is
+how long it thinks. The choices and the plan name come from Claude Code and Codex,
+so they show what your account can use. **Default** leaves the choice to the tool.
 
 ## What the agents can do
 

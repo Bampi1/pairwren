@@ -157,8 +157,9 @@ func TestParseClaudeDetails(t *testing.T) {
 		t.Error("took the wrong line")
 	}
 	ok := parseClaudeDetails([]byte(`{"type":"control_response","response":{"response":{"account":{"subscriptionType":"Claude Max"},"models":[
-	{"value":"default","displayName":"Default (recommended)","description":"Opus"},{"value":"opus","displayName":"Opus 5"},{"value":"claude-old","displayName":"Old","overflow":true},{"value":"--bad"}]}}}`), &d)
-	if !ok || d.Plan != "Max" || len(d.Models) != 3 || d.Models[0].ID != "" || !d.Models[2].Older {
+	{"value":"default","displayName":"Default (recommended)","description":"Opus","supportedEffortLevels":["low","high","new"]},{"value":"opus","displayName":"Opus 5"},{"value":"claude-old","displayName":"Old","overflow":true},{"value":"--bad"}]}}}`), &d)
+	if !ok || d.Plan != "Max" || len(d.Models) != 3 || d.Models[0].ID != "" || !d.Models[2].Older ||
+		!slices.Equal(d.Models[0].Efforts, []string{"low", "high"}) || d.Models[1].Efforts != nil {
 		t.Errorf("%+v", d)
 	}
 }
@@ -168,8 +169,8 @@ func TestParseCodexDetails(t *testing.T) {
 	for i, line := range []string{
 		`{"id":1,"result":{}}`,
 		`{"method":"note","params":{}}`,
-		`{"id":3,"result":{"data":[{"model":"gpt-a","displayName":"A","description":"best","isDefault":true},{"model":"gpt-b","displayName":"B","description":"fast"},{"model":"gpt-h","hidden":true}]}}`,
-		`{"id":4,"result":{"config":{"model":"gpt-b"}}}`,
+		`{"id":3,"result":{"data":[{"model":"gpt-a","displayName":"A","description":"best","isDefault":true},{"model":"gpt-b","displayName":"B","description":"fast","defaultReasoningEffort":"low","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"xhigh"},{"reasoningEffort":"persistent"}]},{"model":"gpt-h","hidden":true}]}}`,
+		`{"id":4,"result":{"config":{"model":"gpt-b","model_reasoning_effort":null}}}`,
 		`{"id":2,"result":{"account":{"type":"chatgpt","planType":"plus","email":"x"}}}`,
 	} {
 		if done := c.add([]byte(line)); done != (i == 4) {
@@ -177,7 +178,8 @@ func TestParseCodexDetails(t *testing.T) {
 		}
 	}
 	d := c.details()
-	if d.Plan != "Plus" || len(d.Models) != 3 || d.Models[0].ID != "" || d.Models[0].Description != "B · fast" {
+	if d.Plan != "Plus" || len(d.Models) != 3 || d.Models[0].ID != "" || d.Models[0].Description != "B · fast" ||
+		d.Models[0].DefaultEffort != "low" || !slices.Equal(d.Models[0].Efforts, []string{"low", "xhigh"}) {
 		t.Errorf("%+v", d)
 	}
 	if codexPlan("chatgpt", "something_new") != "" {
@@ -197,9 +199,9 @@ func TestRealDetails(t *testing.T) {
 		}
 		start := time.Now()
 		d, err := agentDetails(context.Background(), agent, path)
-		if err != nil || len(d.Models) < 2 {
+		if err != nil || len(d.Models) < 2 || len(d.Models[0].Efforts) < 2 {
 			t.Errorf("%s: %v %+v", agent, err, d)
 		}
-		t.Logf("%s in %v: plan %q, %d models, default %q", agent, time.Since(start).Round(time.Millisecond), d.Plan, len(d.Models), d.Models[0].Description)
+		t.Logf("%s in %v: plan %q, %d models, default %q, efforts %v", agent, time.Since(start).Round(time.Millisecond), d.Plan, len(d.Models), d.Models[0].Description, d.Models[0].Efforts)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 )
@@ -18,6 +19,11 @@ type Model struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Older       bool   `json:"older,omitempty"`
+
+	// The effort levels this model has, lowest first, and the one it uses if the
+	// user does not choose. Claude Code does not report the second.
+	Efforts       []string `json:"efforts,omitempty"`
+	DefaultEffort string   `json:"defaultEffort,omitempty"`
 }
 
 // Details is what a signed-in tool reports about the account. The models come
@@ -25,6 +31,16 @@ type Model struct {
 type Details struct {
 	Plan   string  `json:"plan"`
 	Models []Model `json:"models"`
+}
+
+func knownEfforts(reported []string) []string {
+	var out []string
+	for _, e := range efforts {
+		if slices.Contains(reported, e) {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 func agentDetails(ctx context.Context, agent, path string) (Details, error) {
@@ -90,10 +106,11 @@ func parseClaudeDetails(line []byte, d *Details) bool {
 		Response struct {
 			Response struct {
 				Models []struct {
-					Value       string `json:"value"`
-					DisplayName string `json:"displayName"`
-					Description string `json:"description"`
-					Overflow    bool   `json:"overflow"`
+					Value       string   `json:"value"`
+					DisplayName string   `json:"displayName"`
+					Description string   `json:"description"`
+					Overflow    bool     `json:"overflow"`
+					Efforts     []string `json:"supportedEffortLevels"`
 				} `json:"models"`
 				Account struct {
 					Subscription string `json:"subscriptionType"`
@@ -108,9 +125,9 @@ func parseClaudeDetails(line []byte, d *Details) bool {
 	d.Plan = claudePlan(r.Account.Subscription)
 	for _, x := range r.Models {
 		if x.Value == "default" {
-			d.Models = append([]Model{{Name: "Default", Description: x.Description}}, d.Models...)
+			d.Models = append([]Model{{Name: "Default", Description: x.Description, Efforts: knownEfforts(x.Efforts)}}, d.Models...)
 		} else if modelName.MatchString(x.Value) {
-			d.Models = append(d.Models, Model{x.Value, x.DisplayName, x.Description, x.Overflow})
+			d.Models = append(d.Models, Model{ID: x.Value, Name: x.DisplayName, Description: x.Description, Older: x.Overflow, Efforts: knownEfforts(x.Efforts)})
 		}
 	}
 	return true
@@ -151,8 +168,15 @@ type codexReplies struct {
 		Description string `json:"description"`
 		Hidden      bool   `json:"hidden"`
 		IsDefault   bool   `json:"isDefault"`
+		Effort      string `json:"defaultReasoningEffort"`
+		Efforts     []struct {
+			Level string `json:"reasoningEffort"`
+		} `json:"supportedReasoningEfforts"`
 	}
-	configured string
+	configured struct {
+		Model  string `json:"model"`
+		Effort string `json:"model_reasoning_effort"`
+	}
 }
 
 // add takes one line and reports whether all three answers have arrived. They
@@ -172,9 +196,7 @@ func (c *codexReplies) add(line []byte) bool {
 	case 3:
 		json.Unmarshal(m.Result, &struct{ Data any }{&c.models})
 	case 4:
-		var r struct{ Config struct{ Model string } }
-		json.Unmarshal(m.Result, &r)
-		c.configured = r.Config.Model
+		json.Unmarshal(m.Result, &struct{ Config any }{&c.configured})
 	default:
 		return false
 	}
@@ -184,15 +206,24 @@ func (c *codexReplies) add(line []byte) bool {
 
 func (c *codexReplies) details() Details {
 	d := Details{Plan: codexPlan(c.account.Type, c.account.Plan)}
-	def := Model{Name: "Default", Description: c.configured}
+	def := Model{Name: "Default", Description: c.configured.Model}
 	for _, x := range c.models {
 		if x.Hidden || !modelName.MatchString(x.Model) {
 			continue
 		}
-		if x.Model == c.configured || (c.configured == "" && x.IsDefault) {
-			def.Description = x.DisplayName + " · " + x.Description
+		var reported []string
+		for _, e := range x.Efforts {
+			reported = append(reported, e.Level)
 		}
-		d.Models = append(d.Models, Model{ID: x.Model, Name: x.DisplayName, Description: x.Description})
+		m := Model{ID: x.Model, Name: x.DisplayName, Description: x.Description, Efforts: knownEfforts(reported), DefaultEffort: x.Effort}
+		if c.configured.Effort != "" {
+			m.DefaultEffort = c.configured.Effort
+		}
+		if x.Model == c.configured.Model || (c.configured.Model == "" && x.IsDefault) {
+			def.Description = x.DisplayName + " · " + x.Description
+			def.Efforts, def.DefaultEffort = m.Efforts, m.DefaultEffort
+		}
+		d.Models = append(d.Models, m)
 	}
 	if len(d.Models) > 0 {
 		d.Models = append([]Model{def}, d.Models...)
