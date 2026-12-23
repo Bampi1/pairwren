@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -64,12 +65,35 @@ func (s *Server) handler() http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Write(page)
+		w.Write(bytes.ReplaceAll(page, []byte("{{version}}"), []byte(version)))
 	})
 	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		reply(w, s.settings, nil)
+	})
+	mux.HandleFunc("POST /api/settings", func(w http.ResponseWriter, r *http.Request) {
+		var in Settings
+		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in)
+		if err == nil {
+			err = in.validate()
+		}
+		if err == nil {
+			s.save(in)
+		}
+		reply(w, true, err)
+	})
+	mux.HandleFunc("POST /api/say", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Text string }
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		if in.Text = strings.TrimSpace(in.Text); in.Text == "" {
+			reply(w, nil, errors.New("Type a message first."))
+			return
+		}
+		reply(w, true, s.engine.Say(in.Text))
 	})
 	mux.HandleFunc("GET /api/agents", func(w http.ResponseWriter, r *http.Request) { reply(w, agentStatuses(r.Context()), nil) })
 	mux.HandleFunc("GET /api/events", s.events)
@@ -138,7 +162,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	in.Settings.Dir = filepath.Clean(in.Settings.Dir)
 	for _, a := range []string{Claude, Codex} {
 		if _, err := findAgent(a); err != nil {
-			reply(w, nil, fmt.Errorf("%s is not installed yet. Use the Install button in the sidebar.", toolName(a)))
+			reply(w, nil, fmt.Errorf("%s is not installed yet. Use its Install button.", toolName(a)))
 			return
 		}
 	}
@@ -185,6 +209,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 type AgentStatus struct {
 	Agent string `json:"agent"`
 	State string `json:"state"` // missing, signedOut, ready
+	Details
 }
 
 func agentStatuses(ctx context.Context) []AgentStatus {
@@ -203,7 +228,7 @@ func agentStatuses(ctx context.Context) []AgentStatus {
 			if out[i].Agent == Codex {
 				args = []string{"login", "status"}
 			}
-			ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, path, args...)
 			prepare(cmd)
@@ -212,7 +237,10 @@ func agentStatuses(ctx context.Context) []AgentStatus {
 			out[i].State = "ready"
 			if cmd.Run() != nil {
 				out[i].State = "signedOut"
+				return
 			}
+			// On an error the menu offers only the default, which always works.
+			out[i].Details, _ = agentDetails(ctx, out[i].Agent, path)
 		}()
 	}
 	wg.Wait()

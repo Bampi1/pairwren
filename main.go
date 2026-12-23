@@ -10,12 +10,15 @@ import (
 	"time"
 )
 
+const version = "0.2.0"
+
 func main() {
 	cfg, err := os.UserConfigDir()
 	if err != nil {
 		cfg = os.TempDir()
 	}
 	engine := newEngine(runCLI)
+	engine.attention = flashWindow
 	srv := newServer(engine, filepath.Join(cfg, "Tandem", "settings.json"))
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

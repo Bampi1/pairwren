@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Settings are what the user picks in the sidebar. They are saved between runs.
@@ -48,10 +49,15 @@ func (s Settings) validate() error {
 // Event is one line of the transcript the window shows.
 type Event struct {
 	Seq   int    `json:"seq"`
-	Type  string `json:"type"` // user, step, text, tool, stepEnd, runEnd, clear
+	At    int64  `json:"at"`   // milliseconds since 1970
+	Type  string `json:"type"` // user, step, text, tool, ask, answer, note, stepEnd, runEnd, clear
 	Agent string `json:"agent,omitempty"`
 	Text  string `json:"text,omitempty"`
 	OK    bool   `json:"ok,omitempty"`
+
+	// For "ask": who is asked ("user" or an agent) and the suggested answers.
+	To      string   `json:"to,omitempty"`
+	Options []string `json:"options,omitempty"`
 }
 
 // Engine passes work between the two agents and remembers their sessions, so
@@ -67,10 +73,14 @@ type Engine struct {
 	finished chan struct{}
 	sessions map[string]string
 	dir      string
+	notes    map[string][]string // what each agent has not been told yet
+	answer   chan string         // set while an agent waits for the user
+
+	attention func() // called when an agent needs the user
 }
 
 func newEngine(r Runner) *Engine {
-	return &Engine{run: r, subs: map[chan struct{}]bool{}, sessions: map[string]string{}}
+	return &Engine{run: r, subs: map[chan struct{}]bool{}, sessions: map[string]string{}, notes: map[string][]string{}, attention: func() {}}
 }
 
 func (e *Engine) emit(ev Event) {
@@ -81,7 +91,7 @@ func (e *Engine) emit(ev Event) {
 
 func (e *Engine) emitLocked(ev Event) {
 	e.seq++
-	ev.Seq = e.seq
+	ev.Seq, ev.At = e.seq, time.Now().UnixMilli()
 	e.history = append(e.history, ev)
 	for c := range e.subs {
 		select {
@@ -129,6 +139,7 @@ func (e *Engine) Start(s Settings, task string) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	e.cancel = cancel
+	e.notes = map[string][]string{}
 	done := make(chan struct{})
 	e.finished = done
 	e.emitLocked(Event{Type: "user", Text: task})
@@ -148,6 +159,71 @@ func (e *Engine) Start(s Settings, task string) error {
 		e.mu.Unlock()
 	}()
 	return nil
+}
+
+// Say passes on a message the user sends during a run. If an agent is waiting
+// for an answer, this is the answer. Otherwise both agents get it at the start
+// of their next step.
+func (e *Engine) Say(text string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.cancel == nil {
+		return errors.New("The run has already finished. Send it again to start a new one.")
+	}
+	if e.answer != nil {
+		e.answer <- text // has room for one, and is cleared here
+		e.answer = nil
+		e.emitLocked(Event{Type: "answer", Text: text})
+		return nil
+	}
+	for _, a := range []string{Claude, Codex} {
+		e.notes[a] = append(e.notes[a], "The user says: "+text)
+	}
+	e.emitLocked(Event{Type: "note", Text: text})
+	return nil
+}
+
+func (e *Engine) tell(agent, note string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.notes[agent] = append(e.notes[agent], note)
+}
+
+func (e *Engine) hasNotes(agent string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return len(e.notes[agent]) > 0
+}
+
+// takeNotes returns what the agent has not seen yet, ready to put before a prompt.
+func (e *Engine) takeNotes(agent string) string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	notes := e.notes[agent]
+	delete(e.notes, agent)
+	if len(notes) == 0 {
+		return ""
+	}
+	return "Since your last step:" + quote("News", strings.Join(notes, "\n\n"))
+}
+
+// askUser shows a question and waits, however long it takes, for the answer.
+func (e *Engine) askUser(ctx context.Context, agent string, q question) (string, error) {
+	c := make(chan string, 1)
+	e.mu.Lock()
+	e.answer = c
+	e.emitLocked(Event{Type: "ask", Agent: agent, To: "user", Text: q.text, Options: q.options})
+	e.mu.Unlock()
+	e.attention()
+	select {
+	case a := <-c:
+		return a, nil
+	case <-ctx.Done():
+		e.mu.Lock()
+		e.answer = nil
+		e.mu.Unlock()
+		return "", ctx.Err()
+	}
 }
 
 // Stop cancels the current run and waits for its processes to end.
@@ -174,9 +250,53 @@ func (e *Engine) Reset() error {
 	return nil
 }
 
+// maxQuestions limits how often one step can stop to ask.
+const maxQuestions = 3
+
+// turn runs one step of the workflow. If the agent ends with a question, turn
+// gets it answered and lets the agent carry on, so callers only see the result.
 func (e *Engine) turn(ctx context.Context, s Settings, agent, title, prompt string, write bool) (Result, error) {
+	var files []string
+	for asked := 0; ; asked++ {
+		res, q, err := e.step(ctx, s, agent, title, prompt, write)
+		files = merge(files, res.Files)
+		res.Files = files
+		if err != nil || q == nil || asked > maxQuestions {
+			return res, err
+		}
+		if asked == maxQuestions {
+			prompt = "You have used all your questions for this step. Use your best judgment and finish it now, under the same rules as before."
+			continue
+		}
+		title = "Continue"
+		var from, answer string
+		if q.toUser {
+			from = "The user"
+			if answer, err = e.askUser(ctx, agent, *q); err != nil {
+				return res, err
+			}
+			e.tell(other(agent), displayName(agent)+" asked the user: "+q.text+"\nThe user answered: "+answer)
+		} else {
+			partner := other(agent)
+			from = displayName(partner)
+			e.emit(Event{Type: "ask", Agent: agent, To: partner, Text: q.text, Options: q.options})
+			reply, _, err := e.step(ctx, s, partner, "Answer", displayName(agent)+" asks you, in the middle of its step:"+quote("Question", q.full())+
+				"Answer briefly. Do not change any files, and do not ask anything back.", false)
+			if err != nil {
+				return res, err
+			}
+			answer = reply.Text
+		}
+		prompt = from + " answered your question:" + quote("Answer", answer) +
+			"Now carry on with the step you were on and finish it, under the same rules as before."
+	}
+}
+
+// step is a single run of one agent. It returns the question the agent ended
+// with, if any.
+func (e *Engine) step(ctx context.Context, s Settings, agent, title, prompt string, write bool) (Result, *question, error) {
 	e.emit(Event{Type: "step", Agent: agent, Text: title})
-	t := Turn{Agent: agent, Dir: s.Dir, Prompt: prompt, Write: write, AllowCommands: s.ClaudeCommands, Model: s.ClaudeModel}
+	t := Turn{Agent: agent, Dir: s.Dir, Prompt: e.takeNotes(agent) + prompt, Write: write, AllowCommands: s.ClaudeCommands, Model: s.ClaudeModel}
 	if agent == Codex {
 		t.Model = s.CodexModel
 	}
@@ -184,6 +304,12 @@ func (e *Engine) turn(ctx context.Context, s Settings, agent, title, prompt stri
 	t.Session = e.sessions[agent]
 	e.mu.Unlock()
 	res, err := e.run(ctx, t, func(kind, text string) {
+		if kind == "text" {
+			text, _ = splitQuestion(text) // the question gets its own card
+			if text == "" {
+				return
+			}
+		}
 		e.emit(Event{Type: kind, Agent: agent, Text: text})
 	})
 	if res.Session != "" {
@@ -193,9 +319,59 @@ func (e *Engine) turn(ctx context.Context, s Settings, agent, title, prompt stri
 	}
 	e.emit(Event{Type: "stepEnd", Agent: agent, OK: err == nil})
 	if err != nil {
-		return res, fmt.Errorf("%s could not finish: %w", displayName(agent), err)
+		return res, nil, fmt.Errorf("%s could not finish: %w", displayName(agent), err)
 	}
-	return res, nil
+	var q *question
+	res.Text, q = splitQuestion(res.Text)
+	return res, q, nil
+}
+
+type question struct {
+	toUser  bool
+	text    string
+	options []string
+}
+
+func (q question) full() string {
+	if len(q.options) == 0 {
+		return q.text
+	}
+	return q.text + "\n- " + strings.Join(q.options, "\n- ")
+}
+
+var (
+	askLine    = regexp.MustCompile(`(?m)^[ \t*_>#]*ASK (USER|PARTNER):[ \t*_]*`)
+	optionLine = regexp.MustCompile(`^\s*(?:[-*•]|\d+[.)])\s+(.+)$`)
+)
+
+// splitQuestion separates a message from the question at its end. Options are
+// the list items below the question. Anything after them is dropped.
+func splitQuestion(text string) (string, *question) {
+	all := askLine.FindAllStringSubmatchIndex(text, -1)
+	if all == nil {
+		return text, nil
+	}
+	m := all[len(all)-1]
+	q := &question{toUser: text[m[2]:m[3]] == "USER"}
+	var lines []string
+	for _, line := range strings.Split(text[m[1]:], "\n") {
+		line = strings.TrimSpace(line)
+		if o := optionLine.FindStringSubmatch(line); o != nil && len(lines) > 0 {
+			if len(q.options) < 5 {
+				q.options = append(q.options, strings.Trim(o[1], "*_ "))
+			}
+		} else if line != "" {
+			if len(q.options) > 0 {
+				break
+			}
+			lines = append(lines, line)
+		}
+	}
+	q.text = strings.Trim(strings.Join(lines, "\n"), "* ")
+	if q.text == "" {
+		return text, nil
+	}
+	return strings.TrimSpace(text[:m[0]]), q
 }
 
 func (e *Engine) workflow(ctx context.Context, s Settings, task string) (string, error) {
@@ -209,8 +385,15 @@ func intro(self string) string {
 	return fmt.Sprintf("You are %s, working with %s, another AI model, on the project in the current folder. "+
 		"A program called Tandem passes messages between you. Judge your partner's points on their merits: "+
 		"agree when they are right and say why when they are not. Keep messages short and specific. "+
-		"Nobody can answer questions or approve commands while you work, so make sensible choices and say what you chose.\n\n",
-		displayName(self), displayName(other(self)))
+		"Nobody can approve commands while you work.\n\n"+
+		"You can ask one question at a time, of the user or of %s. Ask when the answer would change what you do and the request and the project do not settle it, "+
+		"such as a choice of look, scope or behaviour that belongs to the user. Do not ask for permission to go on. "+
+		"To ask, stop working and end your message with one of these, and nothing after it:\n"+
+		"ASK USER: your question\n- a suggested answer\n- another suggested answer\n"+
+		"or\nASK PARTNER: your question\n"+
+		"Suggested answers are optional, short, and at most four. You will get the answer and then carry on. "+
+		"The user may also send messages while you work. Follow them, as they come from the person you both work for.\n\n",
+		displayName(self), displayName(other(self)), displayName(other(self)))
 }
 
 func quote(label, text string) string {
@@ -240,12 +423,13 @@ func (e *Engine) build(ctx context.Context, s Settings, task string) (string, er
 		return "", err
 	}
 	files := work.Files
+	limit := s.Rounds
 	for round := 1; ; round++ {
 		changed := "No file edits were recorded, so check the project itself."
 		if len(files) > 0 {
 			changed = "Files edited so far:\n- " + strings.Join(files, "\n- ")
 		}
-		review, err := e.turn(ctx, s, partner, fmt.Sprintf("Review %d of %d", round, s.Rounds),
+		review, err := e.turn(ctx, s, partner, fmt.Sprintf("Review %d of %d", round, limit),
 			leadName+" has done this work:"+quote(leadName+"'s report", work.Text)+changed+
 				"\n\nRead the actual files and check them against the user's request. Do not change any files. "+
 				"List only problems worth fixing, with file names.\n\n"+
@@ -253,10 +437,13 @@ func (e *Engine) build(ctx context.Context, s Settings, task string) (string, er
 		if err != nil {
 			return "", err
 		}
-		if approved(review.Text) {
+		// A message from the user that the lead has not seen always gets handled,
+		// even after an approval or at the limit.
+		if e.hasNotes(lead) && (approved(review.Text) || round == limit) {
+			limit = round + 1
+		} else if approved(review.Text) {
 			return partnerName + " approved " + leadName + "'s work.", nil
-		}
-		if round == s.Rounds {
+		} else if round == limit {
 			return fmt.Sprintf("Review limit reached. %s's last review still has open points, so read it before you use the result. Send a message to keep going.", partnerName), nil
 		}
 		work, err = e.turn(ctx, s, lead, "Fix", partnerName+" reviewed your work:"+quote(partnerName+"'s review", review.Text)+
@@ -289,6 +476,11 @@ func (e *Engine) discuss(ctx context.Context, s Settings, task string) (string, 
 			title, ask = "Conclusion", "Write the conclusion for the user: the answer, what you both agree on, and any point still in dispute."
 		}
 		if last, err = e.turn(ctx, s, lead, title, displayName(partner)+" says:"+quote(displayName(partner), last.Text)+ask, false); err != nil {
+			return "", err
+		}
+	}
+	for e.hasNotes(lead) {
+		if last, err = e.turn(ctx, s, lead, "Reply", "The user added something. Reply to it, taking the discussion into account.", false); err != nil {
 			return "", err
 		}
 	}

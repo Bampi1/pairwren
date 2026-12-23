@@ -2,163 +2,380 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
+<meta name="color-scheme" content="light dark">
 <title>Tandem</title>
 <style>
 :root{color-scheme:light dark;
- --bg:light-dark(#f6f7f9,#15171b);--panel:light-dark(#fff,#1c1f24);--line:light-dark(#dcdfe5,#31353d);
- --ink:light-dark(#1b1e24,#e7e9ed);--dim:light-dark(#5b626e,#9aa1ad);
- --claude:light-dark(#b4502e,#e58a68);--codex:light-dark(#0b7a63,#4fc3a5);
- --bad:light-dark(#b3261e,#f2938c);--btn:light-dark(#22262e,#e7e9ed);--btnink:light-dark(#fff,#15171b)}
-*{box-sizing:border-box}
-body{margin:0;height:100vh;display:grid;grid-template-columns:272px 1fr;background:var(--bg);color:var(--ink);font:14px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+ --bg:light-dark(#fff,#17181b);--side:light-dark(#f4f4f6,#1e2024);--raise:light-dark(#fff,#24262b);--hover:light-dark(#e9e9ed,#2c2f35);
+ --line:light-dark(#e0e0e5,#33363d);--ink:light-dark(#1a1b1f,#ececef);--dim:light-dark(#62656e,#a0a3ad);
+ --claude:light-dark(#c25a35,#e58a68);--codex:light-dark(#0c8068,#4fc3a5);--bad:light-dark(#b3261e,#f2938c);
+ --shadow:0 1px 2px light-dark(#0000000d,#0004),0 6px 24px light-dark(#00000012,#0005)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;overflow:hidden;display:grid;grid-template:minmax(0,1fr)/244px minmax(0,1fr);background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
 button,input,select,textarea{font:inherit;color:inherit}
-button{cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:5px 11px}
-button:hover:not(:disabled){border-color:var(--dim)}
-button:disabled{opacity:.5;cursor:default}
+button{cursor:pointer;border:0;background:none;border-radius:8px;padding:7px 12px;text-align:left}
+button:hover:not(:disabled){background:var(--hover)}
+button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:2px solid var(--codex);outline-offset:1px}
-.primary{background:var(--btn);color:var(--btnink);border-color:var(--btn)}
-aside{background:var(--panel);border-right:1px solid var(--line);padding:18px 16px;overflow:auto;display:flex;flex-direction:column;gap:18px}
-h1{font-size:18px;margin:0;font-weight:650}
-fieldset{border:0;margin:0;padding:0;min-width:0}
-legend,.label{font-weight:600;font-size:13px;padding:0;margin-bottom:6px;display:block}
-input[type=text],input[type=number],textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 9px}
-.row{display:flex;gap:6px;align-items:center}
-.row input{flex:1;min-width:0}
-.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:6px;overflow:hidden}
-.seg label{text-align:center;padding:5px;cursor:pointer}
-.seg label+label{border-left:1px solid var(--line)}
-.seg input{position:absolute;opacity:0}
-.seg label:has(:checked){background:var(--btn);color:var(--btnink)}
-.seg label:has(:focus-visible){outline:2px solid var(--codex);outline-offset:-2px}
-.hint{color:var(--dim);font-size:12.5px;margin:6px 0 0}
-.agent{display:flex;align-items:center;gap:8px;min-height:34px}
-.agent b{font-weight:600}.agent span{color:var(--dim);flex:1}
-.claude b,.claude .who{color:var(--claude)}.codex b,.codex .who{color:var(--codex)}
-details summary{cursor:pointer;font-weight:600;font-size:13px}
-details .field{margin-top:12px}
-.check{display:flex;gap:8px;align-items:flex-start}.check input{margin-top:4px}
-main{display:flex;flex-direction:column;min-width:0;height:100vh}
-#log{flex:1;overflow:auto;padding:26px 28px}
-#log>*{max-width:760px;margin:0 auto 20px}
-#empty{padding-top:14vh}
-#empty h2{font-size:22px;font-weight:650;margin:0 0 8px}
-#empty p{margin:0 0 8px;color:var(--dim);max-width:58ch}
-.user{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:11px 15px;white-space:pre-wrap;overflow-wrap:anywhere}
-/* The two agents sit on opposite sides, so you can follow the exchange at a glance. */
-.step.claude{padding-right:52px}.step.codex{padding-left:52px}
-.head{display:flex;gap:8px;align-items:baseline;margin-bottom:4px}
-.who{font-weight:650}.what{color:var(--dim)}
+svg{display:block;flex:none}
+[hidden]{display:none!important}
+.claude{--c:var(--claude)}.codex{--c:var(--codex)}
+.line{border:1px solid var(--line);background:var(--raise)}
+.solid{background:var(--ink);color:var(--bg)}.solid:hover:not(:disabled){background:var(--ink);opacity:.86}
+.small{padding:4px 10px;font-size:13px}
+.icon{padding:7px;color:var(--dim)}.icon:hover{color:var(--ink)}
+/* A ring stands for an agent everywhere. It spins while that agent works. */
+.ring{flex:none;width:14px;height:14px;border-radius:50%;border:3.5px solid var(--c)}
+.busy .ring{border-color:color-mix(in srgb,var(--c) 25%,transparent);border-top-color:var(--c);animation:spin .9s linear infinite}
+@keyframes spin{to{rotate:1turn}}
+
+aside{background:var(--side);padding:16px 12px 12px;display:flex;flex-direction:column;gap:22px;overflow:auto}
+.brand{display:flex;align-items:center;gap:9px;font:650 16px "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;padding:0 8px}
+aside h2{font-size:12.5px;font-weight:600;color:var(--dim);margin:0;padding:0 8px;flex:1}
+.wide{display:flex;align-items:center;gap:10px;width:100%;padding:8px}
+.wide svg{color:var(--dim)}
+.folder b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.folder small{display:block;color:var(--dim);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.titled{display:flex;align-items:center;margin-bottom:2px}
+.account{display:flex;align-items:center;gap:10px;padding:0 8px;min-height:36px}
+.account b{font-weight:600;flex:1}
+.plan{color:var(--dim);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.push{flex:1}
+
+main{display:flex;flex-direction:column;min-height:0}
+#log{flex:1;min-height:0;overflow:auto;padding:30px 28px 10px;font-size:15px;line-height:1.6}
+#log>*{max-width:740px;margin:0 auto 22px}
+#empty{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;margin-bottom:0}
+#empty h1{font:600 27px/1.2 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;margin:22px 0 6px;text-wrap:balance}
+#empty>p{color:var(--dim);margin:0 0 22px;max-width:46ch}
+#empty ul{list-style:none;margin:0;padding:0;width:min(460px,100%);text-align:left}
+#empty li{display:flex;align-items:center;gap:12px;min-height:52px;border-top:1px solid var(--line)}
+#empty li:last-child{border-bottom:1px solid var(--line)}
+#empty li>span{flex:1}
+#empty li.done>span{color:var(--dim)}
+#empty li>button.idea{flex:1;padding:12px 8px;border-radius:0}
+.tick{color:var(--codex)}
+.rings{width:132px;height:84px;position:relative}
+.rings i{position:absolute;top:0;width:84px;height:84px;border-radius:50%;border:15px solid var(--c);transition:left .45s cubic-bezier(.3,.8,.3,1)}
+.rings i.lead{left:0}.rings i.other{left:48px}
+.rings i:last-child{clip-path:inset(0 0 50% 0)}
+.user{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.user div{background:var(--side);border-radius:16px 16px 4px 16px;padding:10px 15px;white-space:pre-wrap;overflow-wrap:anywhere;max-width:85%}
+.user small{color:var(--dim);font-size:12.5px}
+.step{position:relative;padding-left:28px}
+.step>summary{list-style:none;display:flex;gap:8px;align-items:baseline;cursor:pointer;border-radius:6px;margin-bottom:4px}
+.step>summary::-webkit-details-marker{display:none}
+.step>summary .ring{position:absolute;left:0;top:5px}
+.step::before{content:"";position:absolute;left:6px;top:26px;bottom:-18px;width:2px;background:var(--line)}
+.who{font-weight:650;color:var(--c)}.what{color:var(--dim)}
+.fold{color:var(--dim);margin-left:auto;align-self:center;transition:rotate .15s}.step:not([open]) .fold{rotate:-90deg}
 .body{overflow-wrap:anywhere}
-.body p{margin:0 0 9px;white-space:pre-wrap}
-pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;overflow:auto;margin:0 0 10px}
+.body>:last-child{margin-bottom:0}
+.body p,.body ul,.body ol{margin:0 0 10px}.body ul,.body ol{padding-left:22px}.body li{margin-bottom:3px}
+.body h3{font-size:15px;font-weight:650;margin:16px 0 5px}.body>:first-child{margin-top:0}
+.body hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+pre{background:var(--side);border-radius:8px;padding:11px 13px;overflow:auto;margin:0 0 12px;line-height:1.5}
 code,pre,.tools li{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace;font-size:12.5px}
-.tools{margin:2px 0 8px}.tools summary{font-weight:400;color:var(--dim)}
-.tools ul{margin:6px 0 0;padding:0;list-style:none;color:var(--dim)}
-.tools li{overflow-wrap:anywhere;padding:1px 0 1px 14px}
-.busy::after{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;animation:p 1.2s infinite alternate;align-self:center}
-@keyframes p{to{opacity:.2}}
-@media(prefers-reduced-motion:reduce){.busy::after{animation:none}}
-.end{border-top:1px solid var(--line);padding-top:10px;color:var(--dim);white-space:pre-wrap;overflow-wrap:anywhere}
-.end.bad,#err{color:var(--bad)}
-form{border-top:1px solid var(--line);background:var(--panel);padding:14px 28px}
-form>div{max-width:760px;margin:auto}
-textarea{resize:none;height:68px;display:block}
-.actions{display:flex;gap:8px;align-items:center;margin-top:8px}
-#err{flex:1;min-width:0;font-size:13px}
-dialog{border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:22px 24px;width:min(560px,92vw)}
-dialog::backdrop{background:#0008}
-dialog h2{font-size:18px;margin:0 0 6px;font-weight:650}
+:not(pre)>code{background:var(--side);border-radius:4px;padding:1px 5px}
+.tools{margin:0 0 10px;font-size:13px;color:var(--dim)}
+.tools summary{cursor:pointer;width:fit-content;border-radius:4px}
+.tools ul{margin:5px 0 0;padding:8px 12px;list-style:none;background:var(--side);border-radius:8px}
+.tools li{overflow-wrap:anywhere;margin:0;padding:1px 0}
+.pill{display:inline-flex;align-items:center;gap:6px;border-radius:99px;padding:3px 12px 3px 9px;font-size:13px;font-weight:600;color:var(--dim);background:var(--side)}
+.pill.yes{color:var(--codex);background:color-mix(in srgb,var(--codex) 13%,transparent)}
+.ask{background:color-mix(in srgb,var(--c) 9%,var(--bg));border-radius:14px;padding:16px 18px}
+.ask h3{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:650;margin:0 0 6px;color:var(--c)}
+.ask .q{white-space:pre-wrap;overflow-wrap:anywhere}
+.opts{display:flex;flex-wrap:wrap;gap:8px;margin-top:13px}
+.opts button{border:1px solid color-mix(in srgb,var(--c) 40%,var(--line));background:var(--bg)}
+.opts button:hover:not(:disabled){background:color-mix(in srgb,var(--c) 14%,var(--bg))}
+.opts .you{border-color:transparent;background:none;color:var(--dim)}
+.opts .picked{opacity:1;border-color:var(--c);font-weight:600}
+.end{display:flex;gap:9px;align-items:flex-start;color:var(--dim);white-space:pre-wrap;overflow-wrap:anywhere;padding-left:0}
+.end svg{margin-top:4px;color:var(--codex)}
+.end.bad,.end.bad svg{color:var(--bad)}
+
+footer{flex:none;position:relative;padding:0 28px 14px}
+footer>*{max-width:740px;margin:0 auto}
+#jump{position:absolute;left:50%;translate:-50%;bottom:calc(100% + 8px);box-shadow:var(--shadow);border-radius:99px}
+#status{display:flex;align-items:center;gap:9px;color:var(--dim);font-size:13px;padding:0 6px 8px}
+#err{color:var(--bad);font-size:13px;padding:0 6px 8px}#err:empty{display:none}
+#form{border:1px solid var(--line);border-radius:16px;background:var(--raise);box-shadow:var(--shadow);padding:6px}
+#form:focus-within{border-color:light-dark(#b9bac2,#50545e)}
+textarea{display:block;width:100%;border:0;background:none;resize:none;outline:0;padding:9px 11px 6px;font-size:15px;line-height:1.5;min-height:56px;max-height:200px}
+textarea:focus-visible{outline:0}
+textarea::placeholder{color:var(--dim)}
+.bar{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.seg{display:flex;background:var(--side);border-radius:9px;padding:2px;margin:0 6px 0 2px}
+.seg label{padding:5px 11px;border-radius:7px;cursor:pointer;font-size:13px;color:var(--dim)}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label:has(:checked){background:var(--raise);color:var(--ink);font-weight:600;box-shadow:0 1px 3px light-dark(#0002,#0006)}
+.seg label:has(:focus-visible){outline:2px solid var(--codex)}
+.seg:has(:disabled) label{cursor:default;opacity:.55}
+.chip{display:flex;align-items:center;gap:9px;padding:4px 9px;line-height:1.25;max-width:178px}
+.chip small{display:block;font-size:11.5px;color:var(--dim);white-space:nowrap}
+.chip b{display:block;font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip svg{color:var(--dim)}
+.chip[aria-expanded=true]{background:var(--hover)}
+.go{margin-left:auto;display:flex;gap:6px}
+.go button{border-radius:50%;width:36px;height:36px;padding:0;display:grid;place-items:center}
+#hint{color:var(--dim);font-size:12.5px;text-align:center;padding-top:9px;line-height:1.6}
+#hint select{border:1px solid var(--line);border-radius:5px;background:var(--bg);padding:0 2px}
+
+.menu{position:fixed;inset:auto;margin:0;width:308px;max-height:min(440px,70vh);overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--raise);color:var(--ink);box-shadow:var(--shadow);padding:6px}
+.menu header{display:flex;align-items:center;gap:9px;padding:7px 10px 9px}
+.menu header b{font-weight:650;flex:1}
+.menu button{display:flex;gap:10px;align-items:center;width:100%;padding:7px 10px}
+.menu button>span{flex:1}
+.menu button b{display:block;font-weight:600}
+.menu button small{display:block;color:var(--dim);font-size:12.5px;line-height:1.35}
+.menu svg{color:var(--c)}
+.menu p{margin:0;padding:4px 10px 9px;color:var(--dim);font-size:13px}
+.menu hr{border:0;border-top:1px solid var(--line);margin:5px 10px}
+.menu .more{color:var(--dim)}
+
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--raise);color:var(--ink);padding:22px 24px;width:min(540px,92vw);box-shadow:var(--shadow)}
+dialog::backdrop{background:#0007}
+dialog h2{font:650 19px "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;margin:0 0 8px}
 dialog p{margin:0 0 10px}dialog ol{margin:0 0 12px;padding-left:20px}dialog li{margin-bottom:6px}
-dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:all;background:var(--bg)}
-dialog .row{flex-wrap:wrap}#setupErr{color:var(--bad)}
+dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
+dialog .bar{gap:8px;margin-top:16px}
+dialog input[type=text]{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.field{padding:14px 0;border-top:1px solid var(--line)}
+.field label{font-weight:600}.field p{color:var(--dim);font-size:13px;margin:3px 0 0}
+.switch{display:flex;gap:16px;align-items:flex-start}.switch>div{flex:1}
+.switch input{appearance:none;flex:none;width:38px;height:22px;margin:2px 0 0;border-radius:99px;background:light-dark(#b9bac2,#50545e);cursor:pointer;position:relative;transition:background .15s}
+.switch input::after{content:"";position:absolute;width:16px;height:16px;left:3px;top:3px;border-radius:50%;background:#fff;transition:translate .15s}
+.switch input:checked{background:var(--codex)}.switch input:checked::after{translate:16px}
+#setupErr{color:var(--bad)}#setupErr:empty{display:none}
+@media(max-width:900px){body{grid-template:minmax(0,1fr)/204px minmax(0,1fr)}#log{padding-inline:18px}footer{padding-inline:18px}.chip{max-width:148px}}
+@media(prefers-reduced-motion:reduce){*,*::after{transition:none!important}.busy .ring{animation-duration:3s}}
 </style>
+
 <aside>
-  <h1>Tandem</h1>
-  <div><label class="label" for="dir">Project folder</label>
-    <div class="row"><input type="text" id="dir" spellcheck="false" placeholder="No folder chosen"><button id="pick">Browse</button></div></div>
-  <fieldset><legend>What should they do?</legend>
-    <div class="seg"><label><input type="radio" name="mode" value="build">Build</label><label><input type="radio" name="mode" value="discuss">Discuss</label></div>
-    <p class="hint" id="modeHint"></p></fieldset>
-  <fieldset><legend>Who leads?</legend>
-    <div class="seg"><label><input type="radio" name="lead" value="claude">Claude</label><label><input type="radio" name="lead" value="codex">ChatGPT</label></div></fieldset>
-  <div><label class="label" for="rounds" id="roundsLabel">Reviews at most</label><input type="number" id="rounds" min="1" max="10"></div>
-  <div><div class="row" style="margin-bottom:2px"><span class="label" style="flex:1;margin:0">Accounts</span><button id="check">Check again</button></div>
-    <div id="agents"></div></div>
-  <details><summary>More options</summary>
-    <div class="field check"><input type="checkbox" id="claudeCommands"><div><label for="claudeCommands">Let Claude run commands</label>
-      <p class="hint">Needed for tests and builds. These run with your full Windows access, without asking. ChatGPT runs commands inside Codex's sandbox.</p></div></div>
-    <div class="field"><label class="label" for="claudeModel">Claude model</label><input type="text" id="claudeModel" spellcheck="false" placeholder="Default"></div>
-    <div class="field"><label class="label" for="codexModel">ChatGPT model</label><input type="text" id="codexModel" spellcheck="false" placeholder="Default"></div>
-  </details>
+  <div class="brand"><svg width="26" height="17" viewBox="0 0 26 17" fill="none" stroke-width="3.2" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6.6" stroke="var(--claude)"/><circle cx="17.5" cy="8.5" r="6.6" stroke="var(--codex)"/><path d="M8.5 1.9a6.6 6.6 0 0 1 6.6 6.6" stroke="var(--claude)"/></svg>Tandem</div>
+  <button class="wide line" id="reset"><svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>New conversation</button>
+  <section><div class="titled"><h2>Project folder</h2></div>
+    <button class="wide folder" id="pick"><svg width="18" height="16" viewBox="0 0 18 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M1.5 13V3a1 1 0 0 1 1-1h4l2 2.2h7a1 1 0 0 1 1 1V13a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1Z"/></svg><span><b id="folderName"></b><small id="folderPath"></small></span></button></section>
+  <div class="push"></div>
+  <section><div class="titled"><h2>Accounts</h2><button class="icon" id="check" aria-label="Check accounts again" title="Check again"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7a5 5 0 1 1-1.5-3.6M12 1.2v2.6H9.4"/></svg></button></div>
+    <div id="accounts"></div></section>
+  <button class="wide" id="openSettings"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1.5 4.5h7M12.5 4.5h2M1.5 11.5h2M7.5 11.5h7"/><circle cx="10.5" cy="4.5" r="2"/><circle cx="5.5" cy="11.5" r="2"/></svg>Settings</button>
 </aside>
+
 <main>
   <div id="log" aria-live="polite"></div>
-  <form id="form"><div>
-    <textarea id="task" aria-label="Message" placeholder="Describe what you want them to work on"></textarea>
-    <div class="actions"><div id="err" role="alert"></div><button type="button" id="reset">New conversation</button><button type="button" id="stop" hidden>Stop</button><button class="primary" id="send">Start</button></div>
-  </div></form>
+  <footer>
+    <button id="jump" class="line small" hidden>Jump to latest</button>
+    <div id="status" hidden><i class="ring"></i><span></span></div>
+    <div id="err" role="alert"></div>
+    <form id="form">
+      <textarea id="task" rows="2" aria-label="Message"></textarea>
+      <div class="bar">
+        <div class="seg" role="radiogroup" aria-label="What should they do?"><label><input type="radio" name="mode" value="build">Build</label><label><input type="radio" name="mode" value="discuss">Discuss</label></div>
+        <button type="button" class="chip" id="leadChip" aria-haspopup="menu"></button>
+        <button type="button" class="icon" id="swap" aria-label="Swap who leads" title="Swap who leads"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5h11M10.5 3 13 5.5 10.5 8M14 10.5H3M5.5 8 3 10.5 5.5 13"/></svg></button>
+        <button type="button" class="chip" id="otherChip" aria-haspopup="menu"></button>
+        <div class="go"><button type="button" class="line" id="stop" aria-label="Stop" title="Stop" hidden><svg width="12" height="12"><rect width="12" height="12" rx="2.5" fill="currentColor"/></svg></button>
+        <button class="solid" id="send" aria-label="Send" title="Send"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13.5V3M3.5 7.5 8 3l4.5 4.5"/></svg></button></div>
+      </div>
+    </form>
+    <div id="hint"><span id="hint1"></span><select id="rounds" aria-label="At most"></select><span id="hint2"></span></div>
+  </footer>
 </main>
+
+<div class="menu" id="menu" popover role="menu"></div>
+
+<dialog id="settings" aria-labelledby="settingsTitle">
+  <h2 id="settingsTitle">Settings</h2>
+  <div class="field switch"><div><label for="claudeCommands">Let Claude run commands</label><p>Needed for tests and builds. They run with your full Windows access, without asking. ChatGPT runs commands inside Codex's sandbox.</p></div><input type="checkbox" role="switch" id="claudeCommands"></div>
+  <div class="field"><label for="dir">Folder path</label><p style="margin-bottom:8px">Type a path here if you do not want to browse for it.</p><input type="text" id="dir" spellcheck="false"></div>
+  <div class="bar"><span class="plan" style="flex:1">Tandem {{version}}</span><button class="solid" id="settingsDone">Done</button></div>
+</dialog>
+
 <dialog id="setup" aria-labelledby="setupTitle">
   <h2 id="setupTitle"></h2><p id="setupWhy"></p>
   <ol id="setupSteps"></ol>
   <pre id="setupCmd"></pre>
   <p id="setupErr" role="alert"></p>
-  <div class="row"><button id="setupCopy">Copy command</button><button id="setupOpen"></button><span style="flex:1"></span><button class="primary" id="setupDone">Done, check again</button></div>
+  <div class="bar"><button class="line" id="setupCopy">Copy command</button><button class="line" id="setupOpen"></button><span style="flex:1"></span><button class="solid" id="setupDone">Done, check again</button></div>
 </dialog>
+
 <script>
-const $=id=>document.getElementById(id), token=location.hash.slice(1), names={claude:'Claude',codex:'ChatGPT'};
-const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
+const $=id=>document.getElementById(id), token=location.hash.slice(1);
+const names={claude:'Claude',codex:'ChatGPT'}, toolNames={claude:'Claude Code',codex:'Codex'}, modelKey={claude:'claudeModel',codex:'codexModel'};
+const otherOf=a=>a==='claude'?'codex':'claude';
+const el=(tag,cls,...kids)=>{const n=document.createElement(tag);if(cls)n.className=cls;n.append(...kids.filter(k=>k!=null));return n};
+const ring=()=>el('i','ring');
+const tick=()=>{const t=document.createElement('template');t.innerHTML='<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 7.5 3 3 6-7"/></svg>';return t.content.firstChild};
+const caret=()=>{const t=document.createElement('template');t.innerHTML='<svg class="fold" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 3.5 3 3 3-3"/></svg>';return t.content.firstChild};
 async function api(path,body){
   const r=await fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:{'X-Token':token},body:body===undefined?undefined:JSON.stringify(body)});
   const j=await r.json(); if(!r.ok) throw new Error(j.error); return j;
 }
-const attempt=async f=>{$('err').textContent='';try{return await f()}catch(e){$('err').textContent=e.message}};
-const radio=(n,v)=>{const q=document.querySelector(`[name=${n}]${v?`[value=${v}]`:':checked'}`);if(v)q.checked=true;return q.value};
-function hints(){
-  const build=radio('mode')==='build';
-  $('modeHint').textContent=build?'The lead plans and edits files. The other checks the plan and reviews the work.':'They debate your question. No files are changed.';
-  $('roundsLabel').textContent=build?'Reviews at most':'Rounds of discussion';
-}
-document.querySelectorAll('[name=mode]').forEach(r=>r.onchange=hints);
+const fail=m=>$('err').textContent=m;
+const attempt=async f=>{fail('');try{return await f()}catch(e){fail(e.message)}};
 
-// All model output is added as text, never as HTML.
+let S={mode:'build',lead:'claude',rounds:3,dir:'',claudeModel:'',codexModel:'',claudeCommands:false};
+let accounts={}, running=false, waiting=null;
+const save=()=>api('settings',S).catch(e=>fail(e.message));
+function set(change){Object.assign(S,change);paint();save()}
+
+// ---- What the controls show ----
+const modelsOf=a=>accounts[a]?.models||[];
+function modelLabel(a){const id=S[modelKey[a]];return modelsOf(a).find(m=>m.id===id)?.name||id||'Default'}
+function chip(node,a,role){
+  node.className='chip '+a;node.dataset.agent=a;node.disabled=running;
+  node.replaceChildren(ring(),el('span','',el('small','',names[a]+' '+role),el('b','',modelLabel(a))),caret());
+  node.title='Choose the model for '+names[a];
+}
+function paint(){
+  const o=otherOf(S.lead),build=S.mode==='build';
+  chip($('leadChip'),S.lead,'leads');chip($('otherChip'),o,build?'reviews':'replies');
+  document.querySelectorAll('[name=mode]').forEach(r=>{r.checked=r.value===S.mode;r.disabled=running});
+  $('swap').disabled=$('rounds').disabled=$('pick').disabled=$('dir').disabled=$('claudeCommands').disabled=$('reset').disabled=running;
+  $('rounds').value=S.rounds;$('claudeCommands').checked=S.claudeCommands;$('dir').value=S.dir;
+  $('hint1').textContent=build?`${names[S.lead]} plans and edits the files. ${names[o]} reviews the work, up to `:'They debate for ';
+  $('hint2').textContent=(build?(S.rounds===1?' time.':' times.'):(S.rounds===1?' round':' rounds')+`, then ${names[S.lead]} writes the conclusion. No files change.`);
+  const parts=S.dir.split(/[\\/]/).filter(Boolean);
+  $('folderName').textContent=parts.at(-1)||'Choose a folder';$('folderPath').textContent=parts.length>1?S.dir:'';$('pick').title=S.dir;
+  $('stop').hidden=!running;
+  $('task').placeholder=waiting?`Answer ${names[waiting.agent]}, or pick one above`:running?'Add something while they work':build?'Describe what you want them to build':'Ask them something';
+  if($('empty'))empty();
+}
+for(let i=1;i<=10;i++)$('rounds').append(el('option','',String(i)));
+$('rounds').onchange=()=>set({rounds:+$('rounds').value});
+document.querySelectorAll('[name=mode]').forEach(r=>r.onchange=()=>set({mode:r.value}));
+$('swap').onclick=()=>set({lead:otherOf(S.lead)});
+const pick=()=>attempt(async()=>{const r=await api('pick',{});if(r.dir)set({dir:r.dir})});
+$('pick').onclick=pick;
+
+// ---- Model menu ----
+let older=false;
+function openMenu(btn){
+  const a=btn.dataset.agent,m=$('menu'),acc=accounts[a]||{},list=modelsOf(a),cur=S[modelKey[a]];
+  m.className='menu '+a;m.dataset.agent=a;
+  const item=x=>{const b=el('button','',el('span','',el('b','',x.name),x.description?el('small','',x.description):null),x.id===cur?tick():null);
+    b.setAttribute('role','menuitemradio');b.setAttribute('aria-checked',x.id===cur);b.onclick=()=>{m.hidePopover();set({[modelKey[a]]:x.id});btn.focus()};return b};
+  const main=list.filter(x=>!x.older),old=list.filter(x=>x.older),head=el('header','',ring(),el('b','',names[a]),el('span','plan',acc.plan||''));
+  m.replaceChildren(head,...main.map(item));
+  if(!list.length)m.append(item({id:'',name:'Default',description:`The model ${toolNames[a]} is set to use`}),
+    el('p','',acc.state==='ready'?`${toolNames[a]} did not report its models. Updating it may help.`:acc.state?`Sign in to ${toolNames[a]} to see your models.`:'Loading your models'));
+  if(old.length){
+    if(older||old.some(x=>x.id===cur))m.append(el('hr'),...old.map(item));
+    else{const b=el('button','more',el('span','','Older models'),caret());b.setAttribute('role','menuitem');b.onclick=()=>{older=true;const at=main.length;openMenu(btn);m.querySelectorAll('button')[at]?.focus()};m.append(el('hr'),b)}
+  }
+  if(!m.matches(':popover-open'))m.showPopover();
+  const r=btn.getBoundingClientRect();
+  m.style.left=Math.max(8,Math.min(r.left,innerWidth-m.offsetWidth-8))+'px';m.style.bottom=innerHeight-r.top+6+'px';m.style.top='auto';
+  btn.setAttribute('aria-expanded','true');
+  (m.querySelector('[aria-checked=true]')||m.querySelector('button')).focus();
+}
+$('menu').addEventListener('toggle',e=>{if(e.newState==='closed'){older=false;document.querySelectorAll('.chip').forEach(c=>c.removeAttribute('aria-expanded'))}});
+$('menu').onkeydown=e=>{const b=[...$('menu').querySelectorAll('button')],i=b.indexOf(document.activeElement);
+  const to={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:b.length-1}[e.key];if(to!==undefined){e.preventDefault();b[(to+b.length)%b.length].focus()}};
+for(const id of ['leadChip','otherChip'])$(id).onclick=()=>openMenu($(id));
+
+// ---- Messages. All model output is added as text, never as HTML. ----
 function inline(p,s){for(const part of s.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)){
   if(/^`.+`$/.test(part))p.append(el('code','',part.slice(1,-1)));
-  else if(/^\*\*.+\*\*$/.test(part))p.append(el('strong','',part.slice(2,-2)));
-  else p.append(part)}}
-function render(box,text){text.split(/^[ \t]*```[^\n]*\n?/m).forEach((chunk,i)=>{
-  if(i%2)box.append(el('pre','',chunk.trimEnd()));
-  else for(const para of chunk.split(/\n{2,}/))if(para.trim()){const p=el('p');inline(p,para.trim());box.append(p)}})}
+  else if(/^\*\*.+\*\*$/.test(part)){const b=el('strong');inline(b,part.slice(2,-2));p.append(b)}
+  else p.append(part)}return p}
+function render(box,text){
+  let para=null,list=null,fence=null;
+  const flush=()=>{if(para){box.append(inline(el('p'),para.join('\n')));para=null}};
+  for(const line of text.split('\n')){
+    if(/^\s*```/.test(line)){flush();if(fence){box.append(el('pre','',fence.join('\n')));fence=null}else{fence=[];list=null}continue}
+    if(fence){fence.push(line);continue}
+    const t=line.trim(),item=/^(\s*)([-*•]|\d+[.)])\s+(.+)$/.exec(line),head=/^#{1,6}\s+(.+)$/.exec(t),verdict=/^\W*VERDICT:\s*(APPROVED|CHANGES NEEDED)\W*$/i.exec(t);
+    if(!t){flush();continue}
+    if(verdict){flush();list=null;const yes=/approved/i.test(verdict[1]);const p=el('p');p.append(el('span','pill'+(yes?' yes':''),yes?tick():null,yes?'Approved':'Wants changes'));box.append(p);continue}
+    if(head){flush();list=null;box.append(inline(el('h3'),head[1].replace(/\*\*/g,'')));continue}
+    if(/^([-*_])\1{2,}$/.test(t)){flush();list=null;box.append(el('hr'));continue}
+    if(item){flush();const kind=/\d/.test(item[2])?'ol':'ul';
+      if(list?.tagName.toLowerCase()!==kind){list=el(kind);if(kind==='ol')list.start=parseInt(item[2]);box.append(list)}
+      const li=inline(el('li'),item[3]);if(item[1].length>1)li.style.marginLeft=Math.min(item[1].length,6)*6+'px';list.append(li);continue}
+    if(list&&/^\s{2,}/.test(line)&&!para){list.lastChild.append(' ');inline(list.lastChild,t);continue}
+    list=null;(para??=[]).push(t);
+  }
+  if(fence)box.append(el('pre','',fence.join('\n')));flush();
+}
 
-const log=$('log');let step=null,tools=null;
-function empty(){log.replaceChildren();const d=el('div');d.id='empty';
-  d.append(el('h2','','Put Claude and ChatGPT on the same project'),el('p','','Choose a folder, pick who leads, then describe the task below. You can follow the whole exchange here and stop it at any time.'),el('p','','Build changes the files in that folder, so keep a backup or use Git.'));log.append(d)}
-function running(on){$('stop').hidden=!on;$('send').disabled=$('reset').disabled=on;$('send').textContent=on?'Working':'Start'}
+const log=$('log');let step=null,tools=null,ask=null,since=0;
+const ideas={build:['Make a tic-tac-toe game in one HTML file','Find a bug in this project and fix it','Write a clear README for this project'],
+  discuss:['What should we improve in this project first?','Is this project easy for a newcomer to understand?','What could go wrong when people use this?']};
+function empty(){
+  const o=otherOf(S.lead),box=$('empty')||el('div');box.id='empty';
+  let art=box.querySelector('.rings');
+  if(!art){art=el('div','rings',el('i','claude'),el('i','codex'),el('i','claude'));art.setAttribute('aria-hidden','true')}
+  for(const i of art.children)i.className=(i.classList.contains('claude')?'claude':'codex')+(i.classList.contains(S.lead)?' lead':' other');
+  const todo=[...['claude','codex'].map(a=>({done:accounts[a]?.state==='ready',text:accounts[a]?.state==='missing'?`Install ${toolNames[a]} for ${names[a]}`:`Sign in to ${names[a]}`,label:accounts[a]?.state==='missing'?'Install':'Sign in',go:()=>attempt(()=>openSetup(a,accounts[a].state==='missing'?'install':'login'))})),
+    {done:!!S.dir,text:'Choose a project folder',label:'Browse',go:pick}];
+  const ready=!accounts.claude||todo.every(t=>t.done),list=el('ul');
+  if(ready)for(const t of ideas[S.mode]){const b=el('button','idea',t);b.onclick=()=>{$('task').value=t;grow();$('task').focus()};list.append(el('li','',b))}
+  else for(const t of todo){const b=el('button','line small',t.label);b.onclick=t.go;const mark=tick();mark.classList.add('tick');list.append(el('li',t.done?'done':'',el('span','',t.text),t.done?mark:b))}
+  box.replaceChildren(art,el('h1','',!ready?'Get set up':S.mode==='build'?'What should they build?':'What should they discuss?'),
+    el('p','',!ready?'Tandem works through your own Claude and ChatGPT accounts.':S.mode==='build'?'They can ask you questions along the way. Build changes real files, so keep a backup or use Git.':'They can ask you questions along the way, and you can join in at any time.'),list);
+  if(!box.isConnected)log.replaceChildren(box);
+}
+const doing=t=>({Plan:'planning','Check the plan':'checking the plan',Build:'building',Fix:'fixing things',Continue:'carrying on',Answer:'answering'}[t]||(t.startsWith('Review')?'reviewing':'writing'));
+function status(){
+  const s=$('status');s.hidden=!running;if(!running)return;
+  if(waiting){s.className=waiting.agent;s.lastChild.textContent=`${names[waiting.agent]} is waiting for your answer`;return}
+  if(!step)return;
+  const sec=Math.max(0,Math.floor((Date.now()-since)/1000));
+  s.className='busy '+step.dataset.agent;s.lastChild.textContent=`${names[step.dataset.agent]} is ${doing(step.dataset.title)} · ${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`;
+}
+setInterval(status,1000);
+function setRunning(on){if(running===on)return;running=on;paint()}
+function closeAsk(answer){if(!ask)return;ask.querySelectorAll('button').forEach(b=>{b.disabled=true;if(b.dataset.answer===answer)b.classList.add('picked')});ask=null;waiting=null;paint()}
+const bubble=(text,note)=>el('div','user',el('div','',text),note?el('small','',note):null);
 function show(e){
-  const pinned=log.scrollHeight-log.scrollTop-log.clientHeight<80;
-  if(e.type==='clear'){step=null;empty();running(false);return}
+  const pinned=log.scrollHeight-log.scrollTop-log.clientHeight<90;
+  if(e.type==='clear'){step=ask=waiting=null;log.replaceChildren();empty();setRunning(false);status();return}
   $('empty')?.remove();
-  if(e.type==='user'){log.append(el('div','user',e.text));running(true)}
-  if(e.type==='step'){step=el('section','step '+e.agent);const h=el('div','head busy');h.append(el('span','who',names[e.agent]),el('span','what',e.text));step.append(h,el('div','body'));log.append(step);tools=null}
+  if(e.type==='user'){log.append(bubble(e.text));step=null;setRunning(true)}
+  if(e.type==='note')log.append(bubble(e.text,'They get this at their next step'));
+  if(e.type==='answer'){closeAsk(e.text);log.append(bubble(e.text))}
+  if(e.type==='step'){
+    step=el('details','step busy '+e.agent,el('summary','',ring(),el('span','who',names[e.agent]),el('span','what',e.text),caret()),el('div','body'));
+    step.open=true;step.dataset.agent=e.agent;step.dataset.title=e.text;since=e.at;tools=null;log.append(step)}
   if(e.type==='text'&&step){render(step.lastChild,e.text);tools=null}
   if(e.type==='tool'&&step){
-    if(!tools){tools=el('details','tools');tools.append(el('summary'),el('ul'));step.lastChild.append(tools)}
+    if(!tools){tools=el('details','tools',el('summary'),el('ul'));step.lastChild.append(tools)}
     tools.lastChild.append(el('li','',e.text));const n=tools.lastChild.children.length;tools.firstChild.textContent=n===1?'1 action':n+' actions'}
-  if(e.type==='stepEnd'&&step)step.firstChild.classList.remove('busy');
-  if(e.type==='runEnd'){log.append(el('div','end'+(e.ok?'':' bad'),e.text));running(false)}
-  if(pinned)log.scrollTop=log.scrollHeight;
+  if(e.type==='ask'){
+    const you=e.to==='user',card=el('div','ask '+e.agent,el('h3','',ring(),`${names[e.agent]} asks ${you?'you':names[e.to]}`),inline(el('div','q'),e.text));
+    if(you){
+      const opts=el('div','opts'),add=(text,cls,answer=text)=>{const b=el('button',cls,text);b.type='button';b.dataset.answer=answer;b.onclick=()=>attempt(()=>api('say',{text:answer}));opts.append(b)};
+      (e.options||[]).forEach(o=>add(o,''));add('You decide','you','You decide. Use your best judgment.');
+      card.append(opts);ask=card;waiting=e;paint()
+    }else if(e.options)render(card,e.options.map(o=>'- '+o).join('\n'));
+    log.append(card)}
+  if(e.type==='stepEnd'&&step)step.classList.remove('busy');
+  if(e.type==='runEnd'){closeAsk();step=null;const d=el('div','end'+(e.ok?'':' bad'),e.ok?tick():null,el('span','',e.text));log.append(d);setRunning(false)}
+  status();
+  if(pinned)log.scrollTop=log.scrollHeight;else $('jump').hidden=false;
 }
-const toolNames={claude:'Claude Code',codex:'Codex'};
-const say={missing:'Not installed',signedOut:'Signed out',ready:'Ready'};
+log.onscroll=()=>{if(log.scrollHeight-log.scrollTop-log.clientHeight<90)$('jump').hidden=true};
+$('jump').onclick=()=>{log.scrollTop=log.scrollHeight};
+
+// ---- Accounts and setup ----
+function paintAccounts(){$('accounts').replaceChildren(...['claude','codex'].map(a=>{
+  const acc=accounts[a],d=el('div','account '+a+(acc?'':' busy'),ring(),el('b','',names[a]));
+  if(!acc)d.append(el('span','plan','Checking'));
+  else if(acc.state==='ready')d.append(el('span','plan',acc.plan||'Signed in'));
+  else{const action=acc.state==='missing'?'install':'login',b=el('button','line small',action==='install'?'Install':'Sign in');b.onclick=()=>attempt(()=>openSetup(a,action));d.append(b)}
+  return d}))}
 async function agents(){
   $('check').disabled=true;
-  if(!$('agents').children.length)$('agents').append(el('p','hint','Checking'));
-  await attempt(async()=>{const list=await api('agents');$('agents').replaceChildren(...list.map(a=>{
-    const d=el('div','agent '+a.agent);d.append(el('b','',names[a.agent]),el('span','',a.state==='missing'?toolNames[a.agent]+' not installed':say[a.state]));
-    if(a.state!=='ready'){const action=a.state==='missing'?'install':'login',b=el('button','',action==='install'?'Install':'Sign in');
-      b.onclick=()=>attempt(()=>openSetup(a.agent,action));d.append(b)}
-    return d}))});
-  $('check').disabled=false;
+  await attempt(async()=>{
+    for(const a of await api('agents')){accounts[a.agent]=a;
+      const id=S[modelKey[a.agent]];
+      if(id&&a.models?.length&&!a.models.some(m=>m.id===id)){S[modelKey[a.agent]]='';save();fail(`${names[a.agent]}'s model "${id}" is not in your account's list, so it is back on Default.`)}}
+  });
+  $('check').disabled=false;paintAccounts();paint();
 }
 // Every step has a manual route, because Windows can block the automatic one without telling us.
 async function openSetup(agent,action){
@@ -177,17 +394,25 @@ async function openSetup(agent,action){
 }
 $('setupCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('setupCmd').textContent);$('setupCopy').textContent='Copied'}
   catch{getSelection().selectAllChildren($('setupCmd'));$('setupCopy').textContent='Press Ctrl+C'}};
-$('setupDone').onclick=()=>{$('setup').close();agents()};
-$('check').onclick=agents;
-$('pick').onclick=()=>attempt(async()=>{const r=await api('pick',{});if(r.dir)$('dir').value=r.dir});
+$('setupDone').onclick=()=>{$('setup').close();accounts={};paintAccounts();agents()};
+$('check').onclick=()=>{accounts={};paintAccounts();agents()};
+$('openSettings').onclick=()=>$('settings').showModal();
+$('settingsDone').onclick=()=>$('settings').close();
+$('settings').onclose=()=>{if(!running)set({dir:$('dir').value.trim(),claudeCommands:$('claudeCommands').checked})};
+
+// ---- Sending ----
 $('stop').onclick=()=>attempt(()=>api('stop',{}));
 $('reset').onclick=()=>attempt(()=>api('reset',{}));
-$('task').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!$('send').disabled)$('form').requestSubmit()}};
+function grow(){const t=$('task');t.style.height='auto';t.style.height=Math.min(t.scrollHeight,200)+'px'}
+$('task').oninput=grow;
+$('task').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('form').requestSubmit()}};
 $('form').onsubmit=e=>{e.preventDefault();attempt(async()=>{
-  await api('run',{task:$('task').value,settings:{dir:$('dir').value,mode:radio('mode'),lead:radio('lead'),rounds:+$('rounds').value,claudeModel:$('claudeModel').value.trim(),codexModel:$('codexModel').value.trim(),claudeCommands:$('claudeCommands').checked}});
-  $('task').value=''})};
-empty();
-attempt(async()=>{const s=await api('settings');for(const k of ['dir','rounds','claudeModel','codexModel'])$(k).value=s[k];$('claudeCommands').checked=s.claudeCommands;radio('mode',s.mode);radio('lead',s.lead);hints();
+  const text=$('task').value;
+  if(running)await api('say',{text});else await api('run',{task:text,settings:S});
+  $('task').value='';grow();log.scrollTop=log.scrollHeight})};
+
+paintAccounts();empty();
+attempt(async()=>{S=await api('settings');paint();
   new EventSource('/api/events?t='+token).onmessage=m=>show(JSON.parse(m.data));agents()});
 </script>
 </html>

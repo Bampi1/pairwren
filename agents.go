@@ -111,7 +111,8 @@ func buildArgs(t Turn, windowsSandbox bool) []string {
 	if t.Agent == Claude {
 		args := []string{"-p", "--output-format", "stream-json", "--verbose"}
 		if t.Write {
-			args = append(args, "--permission-mode", "acceptEdits")
+			// Questions go through Tandem, which can show them. See intro.
+			args = append(args, "--permission-mode", "acceptEdits", "--disallowedTools=AskUserQuestion")
 			if t.AllowCommands {
 				args = append(args, "--allowedTools=Bash,PowerShell")
 			}

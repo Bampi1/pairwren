@@ -10,10 +10,10 @@ server of its own and never sees your passwords or keys.
 ## Use it
 
 1. Open `Tandem.exe`. It is not code-signed, so Windows may show a SmartScreen warning.
-2. Under **Accounts**, use **Install** and **Sign in** for each agent and follow
-   the steps shown. These are Claude Code and Codex, which are separate from the
-   Claude and ChatGPT desktop apps. Then choose **Check again**.
-3. Choose a project folder, describe the task and press **Start**.
+2. Follow the steps on the first screen to install and sign in to both agents.
+   These are Claude Code and Codex, which are separate from the Claude and
+   ChatGPT desktop apps.
+3. Choose a project folder, describe the task and press Enter.
 
 You need an account for each service that includes its coding agent, or API
 billing. Both count Tandem's work towards your normal usage limits.
@@ -30,11 +30,29 @@ files change.
 A follow-up message continues the same conversation until you choose **New
 conversation** or another folder.
 
+## Talking to them
+
+**They can ask you.** The run waits while a question is open. Pick a suggested
+answer, type your own, or choose **You decide**. The taskbar button lights up if
+Tandem is in the background.
+
+**They can ask each other** in the middle of a step. An agent can stop for at most
+three questions per step.
+
+**You can join in.** Send a message while they work, and each of them gets it at
+the start of its next step.
+
+## Models
+
+Each agent has a model menu by the message box. The menu and the plan name come
+from Claude Code and Codex, so they show what your account can use. **Default**
+leaves the choice to the tool.
+
 ## What the agents can do
 
 | | Reviewing or discussing | Building |
 |---|---|---|
-| Claude | Read files only | Edit files in the folder. Commands need **Let Claude run commands**, and then run unsandboxed |
+| Claude | Read files only | Edit files in the folder. Commands need **Let Claude run commands**, and then run unsandboxed (in **Settings**) |
 | ChatGPT | Codex's read-only sandbox | Codex's workspace-write sandbox |
 
 If you have not chosen a Windows sandbox in Codex's `config.toml`, Tandem asks for
@@ -53,6 +71,7 @@ Install Go, then run `./build.sh` (in Git Bash on Windows). Run the tests with
 |---|---|
 | `engine.go` | The workflows and prompts |
 | `agents.go` | Running each agent and reading its output |
+| `details.go` | Reading each account's plan and models |
 | `server.go` | The local link between the window and the engine |
 | `ui/index.html` | The interface |
 | `platform_windows.go` | Window, folder picker, terminal |

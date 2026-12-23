@@ -25,6 +25,8 @@ func pickFolder(string) (string, error) {
 	return "", errors.New("The folder picker works on Windows only. Type the folder's path instead.")
 }
 
+func flashWindow() {}
+
 func openWindow(string) bool { return false }
 
 func openBrowser(url string) {
