@@ -227,9 +227,16 @@ func toolName(agent string) string {
 	return "Claude Code"
 }
 
+// codexArchLine is how OpenAI's installer reads the processor type. On some
+// PCs Windows PowerShell has no such property and the installer stops, so the
+// command below swaps it for an environment variable that is always there. If
+// OpenAI changes the line, nothing is replaced and their installer runs as is.
+const codexArchLine = "[System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture"
+
 func installCommand(agent string) string {
 	if agent == Codex {
-		return "irm https://chatgpt.com/codex/install.ps1 | iex"
+		return "(irm https://chatgpt.com/codex/install.ps1).Replace('" + codexArchLine + "', " +
+			"'$(if ($env:PROCESSOR_ARCHITECTURE -eq ''ARM64'') {''Arm64''} else {''X64''})') | iex"
 	}
 	return "irm https://claude.ai/install.ps1 | iex"
 }

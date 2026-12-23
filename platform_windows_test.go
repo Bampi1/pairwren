@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,6 +36,23 @@ func TestShellOpen(t *testing.T) {
 		time.Sleep(250 * time.Millisecond)
 	}
 	t.Fatal("the program never ran")
+}
+
+// Fails when OpenAI changes the line we replace, so we can drop or update the fix.
+func TestCodexInstallerStillNeedsFix(t *testing.T) {
+	realInstall(t)
+	resp, err := http.Get("https://chatgpt.com/codex/install.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	script, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(script), codexArchLine); n != 1 {
+		t.Errorf("found the line %d times, want 1", n)
+	}
 }
 
 func TestRealInstall(t *testing.T) {
