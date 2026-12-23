@@ -13,10 +13,11 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
       - name: Install both agents with the app's own commands
-        run: go test -v -count=1 -run "TestRealInstall|TestShellOpen|TestCodexInstaller" .
+        run: go test -v -count=1 -run "TestRealInstall" .
         env:
           TANDEM_REAL_INSTALL: "1"
           CODEX_NON_INTERACTIVE: "1"
+      - run: go test -v -count=1 -run TestDiagLogin .
       - run: ./build.sh
         shell: bash
       - uses: actions/upload-artifact@v4
