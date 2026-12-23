@@ -168,7 +168,7 @@ async function openSetup(agent,action){
   $('setupWhy').textContent=install?`Tandem works through ${tool}, a separate tool from the ${names[agent]} app. This is the official installer${agent==='codex'?', with one line changed so it also works on PCs where it stops with an OSArchitecture error':''}.`:`This signs ${tool} in to your ${names[agent]} account.`;
   $('setupSteps').replaceChildren(...(install
     ?['Copy the command below.','Open PowerShell. It may open behind this window.','Right-click in PowerShell to paste, then press Enter and wait for it to finish. It can look frozen for a few minutes while it downloads.'+(agent==='codex'?' If it asks to start Codex now, type n.':'')]
-    :['Open the sign-in and follow it in your browser.','If nothing opens, copy the command below, paste it into PowerShell and press Enter.']).map(t=>el('li','',t)));
+    :['Open the sign-in. A black window opens, then your browser. Keep the black window open until you are done.','Approve it once in the browser, and wait for the page to say it worked.','If nothing opens, copy the command below, paste it into PowerShell and press Enter.']).map(t=>el('li','',t)));
   $('setupCmd').textContent=command;$('setupErr').textContent='';$('setupCopy').textContent='Copy command';
   $('setupOpen').textContent=install?'Open PowerShell':'Open sign-in';
   $('setupOpen').onclick=async()=>{$('setupErr').textContent='';try{await api('setup',{agent,action:install?'openTerminal':'openLogin'})}
