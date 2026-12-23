@@ -1,0 +1,55 @@
+package main
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// These change the machine, so they run only in the build workflow.
+func realInstall(t *testing.T) {
+	if os.Getenv("TANDEM_REAL_INSTALL") == "" {
+		t.Skip("set TANDEM_REAL_INSTALL to run")
+	}
+}
+
+func TestShellOpen(t *testing.T) {
+	realInstall(t)
+	dir := t.TempDir()
+	mark := filepath.Join(dir, "ran.txt")
+	script := filepath.Join(dir, "mark.cmd")
+	os.WriteFile(script, []byte("@echo %1> \""+mark+"\"\r\n"), 0o600)
+	if err := shellOpen(script, "login"); err != nil {
+		t.Fatal(err)
+	}
+	for range 40 {
+		if _, err := os.Stat(mark); err == nil {
+			time.Sleep(500 * time.Millisecond) // let it close before cleanup
+			return
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	t.Fatal("the program never ran")
+}
+
+func TestRealInstall(t *testing.T) {
+	realInstall(t)
+	for _, agent := range []string{Claude, Codex} {
+		out, err := exec.Command("powershell.exe", "-NoProfile", "-Command", installCommand(agent)).CombinedOutput()
+		t.Logf("%s\n%s", agent, out)
+		if err != nil {
+			t.Errorf("%s: %v", agent, err)
+		}
+		path, err := findAgent(agent)
+		t.Logf("found %q %v", path, err)
+	}
+	// This process still has the PATH from before the install, like an open app.
+	for _, s := range agentStatuses(context.Background()) {
+		if s.State != "signedOut" {
+			t.Errorf("%s is %s, want signedOut", s.Agent, s.State)
+		}
+	}
+}

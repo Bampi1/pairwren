@@ -89,7 +89,8 @@ func (s *Server) handler() http.Handler {
 			reply(w, nil, err)
 			return
 		}
-		reply(w, true, setup(in.Agent, in.Action))
+		command, err := setup(in.Agent, in.Action)
+		reply(w, map[string]string{"command": command}, err)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
@@ -137,7 +138,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	in.Settings.Dir = filepath.Clean(in.Settings.Dir)
 	for _, a := range []string{Claude, Codex} {
 		if _, err := findAgent(a); err != nil {
-			reply(w, nil, fmt.Errorf("%s is not installed yet. Use the Install button in the sidebar.", displayName(a)))
+			reply(w, nil, fmt.Errorf("%s is not installed yet. Use the Install button in the sidebar.", toolName(a)))
 			return
 		}
 	}
@@ -218,28 +219,52 @@ func agentStatuses(ctx context.Context) []AgentStatus {
 	return out
 }
 
-// setup opens a visible terminal running the official installer or sign-in.
-func setup(agent, action string) error {
+// toolName is the command-line agent, which is separate from the desktop app.
+func toolName(agent string) string {
+	if agent == Codex {
+		return "Codex"
+	}
+	return "Claude Code"
+}
+
+func installCommand(agent string) string {
+	if agent == Codex {
+		return "irm https://chatgpt.com/codex/install.ps1 | iex"
+	}
+	return "irm https://claude.ai/install.ps1 | iex"
+}
+
+func loginArgs(agent string) string {
+	if agent == Codex {
+		return "login"
+	}
+	return "auth login"
+}
+
+// setup returns the PowerShell command for the user to run. It does not run
+// installers itself: antivirus tools block unsigned apps that start a
+// "download and run" command, and they do it without an error we could show.
+func setup(agent, action string) (string, error) {
 	if agent != Claude && agent != Codex {
-		return errors.New("unknown agent")
+		return "", errors.New("unknown agent")
 	}
 	switch action {
 	case "install":
-		url := "https://claude.ai/install.ps1"
-		if agent == Codex {
-			url = "https://chatgpt.com/codex/install.ps1"
-		}
-		return openTerminal("irm " + url + " | iex")
+		return installCommand(agent), nil
 	case "login":
 		path, err := findAgent(agent)
 		if err != nil {
-			return err
+			return "", err
 		}
-		sub := " auth login"
-		if agent == Codex {
-			sub = " login"
+		return "& '" + strings.ReplaceAll(path, "'", "''") + "' " + loginArgs(agent), nil
+	case "openLogin":
+		path, err := findAgent(agent)
+		if err != nil {
+			return "", err
 		}
-		return openTerminal("& '" + strings.ReplaceAll(path, "'", "''") + "'" + sub)
+		return "", shellOpen(path, loginArgs(agent))
+	case "openTerminal":
+		return "", shellOpen("powershell.exe", "")
 	}
-	return errors.New("unknown action")
+	return "", errors.New("unknown action")
 }

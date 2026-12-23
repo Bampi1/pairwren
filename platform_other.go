@@ -17,8 +17,8 @@ func prepare(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: tr
 
 func killTree(cmd *exec.Cmd) error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 
-func openTerminal(string) error {
-	return errors.New("Installing and signing in from the app works on Windows only. Use your terminal instead.")
+func shellOpen(string, string) error {
+	return errors.New("Tandem can open a terminal on Windows only. No terminal was opened.")
 }
 
 func pickFolder(string) (string, error) {

@@ -43,10 +43,6 @@ func shellOpen(file, args string) error {
 	return windows.ShellExecute(0, verb, f, a, nil, windows.SW_SHOWNORMAL)
 }
 
-func openTerminal(command string) error {
-	return shellOpen("powershell.exe", `-NoExit -ExecutionPolicy Bypass -Command "`+command+`"`)
-}
-
 func openBrowser(url string) { shellOpen(url, "") }
 
 func pickFolder(current string) (string, error) {

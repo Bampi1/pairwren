@@ -10,8 +10,9 @@ server of its own and never sees your passwords or keys.
 ## Use it
 
 1. Open `Tandem.exe`. It is not code-signed, so Windows may show a SmartScreen warning.
-2. Under **Accounts**, use **Install** and **Sign in** for each agent. A terminal
-   opens and runs the official installer or sign-in. Then choose **Check again**.
+2. Under **Accounts**, use **Install** and **Sign in** for each agent and follow
+   the steps shown. These are Claude Code and Codex, which are separate from the
+   Claude and ChatGPT desktop apps. Then choose **Check again**.
 3. Choose a project folder, describe the task and press **Start**.
 
 You need an account for each service that includes its coding agent, or API

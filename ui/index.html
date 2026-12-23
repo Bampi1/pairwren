@@ -65,6 +65,12 @@ form>div{max-width:760px;margin:auto}
 textarea{resize:none;height:68px;display:block}
 .actions{display:flex;gap:8px;align-items:center;margin-top:8px}
 #err{flex:1;min-width:0;font-size:13px}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:22px 24px;width:min(560px,92vw)}
+dialog::backdrop{background:#0008}
+dialog h2{font-size:18px;margin:0 0 6px;font-weight:650}
+dialog p{margin:0 0 10px}dialog ol{margin:0 0 12px;padding-left:20px}dialog li{margin-bottom:6px}
+dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:all;background:var(--bg)}
+dialog .row{flex-wrap:wrap}#setupErr{color:var(--bad)}
 </style>
 <aside>
   <h1>Tandem</h1>
@@ -92,6 +98,13 @@ textarea{resize:none;height:68px;display:block}
     <div class="actions"><div id="err" role="alert"></div><button type="button" id="reset">New conversation</button><button type="button" id="stop" hidden>Stop</button><button class="primary" id="send">Start</button></div>
   </div></form>
 </main>
+<dialog id="setup" aria-labelledby="setupTitle">
+  <h2 id="setupTitle"></h2><p id="setupWhy"></p>
+  <ol id="setupSteps"></ol>
+  <pre id="setupCmd"></pre>
+  <p id="setupErr" role="alert"></p>
+  <div class="row"><button id="setupCopy">Copy command</button><button id="setupOpen"></button><span style="flex:1"></span><button class="primary" id="setupDone">Done, check again</button></div>
+</dialog>
 <script>
 const $=id=>document.getElementById(id), token=location.hash.slice(1), names={claude:'Claude',codex:'ChatGPT'};
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
@@ -135,17 +148,36 @@ function show(e){
   if(e.type==='runEnd'){log.append(el('div','end'+(e.ok?'':' bad'),e.text));running(false)}
   if(pinned)log.scrollTop=log.scrollHeight;
 }
+const toolNames={claude:'Claude Code',codex:'Codex'};
 const say={missing:'Not installed',signedOut:'Signed out',ready:'Ready'};
 async function agents(){
   $('check').disabled=true;
   if(!$('agents').children.length)$('agents').append(el('p','hint','Checking'));
   await attempt(async()=>{const list=await api('agents');$('agents').replaceChildren(...list.map(a=>{
-    const d=el('div','agent '+a.agent);d.append(el('b','',names[a.agent]),el('span','',say[a.state]));
+    const d=el('div','agent '+a.agent);d.append(el('b','',names[a.agent]),el('span','',a.state==='missing'?toolNames[a.agent]+' not installed':say[a.state]));
     if(a.state!=='ready'){const action=a.state==='missing'?'install':'login',b=el('button','',action==='install'?'Install':'Sign in');
-      b.onclick=()=>attempt(()=>api('setup',{agent:a.agent,action}));d.append(b)}
+      b.onclick=()=>attempt(()=>openSetup(a.agent,action));d.append(b)}
     return d}))});
   $('check').disabled=false;
 }
+// Every step has a manual route, because Windows can block the automatic one without telling us.
+async function openSetup(agent,action){
+  const tool=toolNames[agent],install=action==='install';
+  const {command}=await api('setup',{agent,action});
+  $('setupTitle').textContent=(install?'Install ':'Sign in to ')+tool;
+  $('setupWhy').textContent=install?`Tandem works through ${tool}, a separate tool from the ${names[agent]} app. This is the official installer.`:`This signs ${tool} in to your ${names[agent]} account.`;
+  $('setupSteps').replaceChildren(...(install
+    ?['Copy the command below.','Open PowerShell. It may open behind this window.','Right-click in PowerShell to paste, then press Enter and wait for it to finish.'+(agent==='codex'?' If it asks to start Codex now, type n.':'')]
+    :['Open the sign-in and follow it in your browser.','If nothing opens, copy the command below, paste it into PowerShell and press Enter.']).map(t=>el('li','',t)));
+  $('setupCmd').textContent=command;$('setupErr').textContent='';$('setupCopy').textContent='Copy command';
+  $('setupOpen').textContent=install?'Open PowerShell':'Open sign-in';
+  $('setupOpen').onclick=async()=>{$('setupErr').textContent='';try{await api('setup',{agent,action:install?'openTerminal':'openLogin'})}
+    catch(e){$('setupErr').textContent='Windows did not open it ('+e.message+'). Open PowerShell from the Start menu instead.'}};
+  $('setup').showModal();
+}
+$('setupCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('setupCmd').textContent);$('setupCopy').textContent='Copied'}
+  catch{getSelection().selectAllChildren($('setupCmd'));$('setupCopy').textContent='Press Ctrl+C'}};
+$('setupDone').onclick=()=>{$('setup').close();agents()};
 $('check').onclick=agents;
 $('pick').onclick=()=>attempt(async()=>{const r=await api('pick',{});if(r.dir)$('dir').value=r.dir});
 $('stop').onclick=()=>attempt(()=>api('stop',{}));
