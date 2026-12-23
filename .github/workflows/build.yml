@@ -1,0 +1,20 @@
+name: build
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
+      - run: ./build.sh
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tandem
+          path: dist/Tandem.exe

@@ -1,0 +1,245 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+//go:embed ui/index.html
+var page []byte
+
+// Server is the private link between the window and the engine. It listens on
+// this computer only, and every request needs the token made at startup.
+type Server struct {
+	engine  *Engine
+	token   string
+	cfgPath string
+	clients atomic.Int32
+
+	mu       sync.Mutex
+	settings Settings
+}
+
+func newServer(e *Engine, cfgPath string) *Server {
+	b := make([]byte, 24)
+	rand.Read(b)
+	s := &Server{engine: e, token: hex.EncodeToString(b), cfgPath: cfgPath, settings: defaultSettings()}
+	if raw, err := os.ReadFile(cfgPath); err == nil {
+		saved := defaultSettings()
+		if json.Unmarshal(raw, &saved) == nil && saved.validate() == nil {
+			s.settings = saved
+		}
+	}
+	return s
+}
+
+func (s *Server) save(v Settings) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settings = v
+	if raw, err := json.MarshalIndent(v, "", "  "); err == nil {
+		os.MkdirAll(filepath.Dir(s.cfgPath), 0o700)
+		os.WriteFile(s.cfgPath, raw, 0o600)
+	}
+}
+
+func (s *Server) handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Write(page)
+	})
+	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		reply(w, s.settings, nil)
+	})
+	mux.HandleFunc("GET /api/agents", func(w http.ResponseWriter, r *http.Request) { reply(w, agentStatuses(r.Context()), nil) })
+	mux.HandleFunc("GET /api/events", s.events)
+	mux.HandleFunc("POST /api/run", s.start)
+	mux.HandleFunc("POST /api/stop", func(w http.ResponseWriter, r *http.Request) { s.engine.Stop(); reply(w, true, nil) })
+	mux.HandleFunc("POST /api/reset", func(w http.ResponseWriter, r *http.Request) { reply(w, true, s.engine.Reset()) })
+	mux.HandleFunc("POST /api/pick", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		current := s.settings.Dir
+		s.mu.Unlock()
+		dir, err := pickFolder(current)
+		reply(w, map[string]string{"dir": dir}, err)
+	})
+	mux.HandleFunc("POST /api/setup", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Agent, Action string }
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&in); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		reply(w, true, setup(in.Agent, in.Action))
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			got := r.Header.Get("X-Token")
+			if got == "" { // EventSource cannot send headers
+				got = r.URL.Query().Get("t")
+			}
+			if subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) != 1 {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func reply(w http.ResponseWriter, v any, err error) {
+	w.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		v = map[string]string{"error": err.Error()}
+	}
+	json.NewEncoder(w).Encode(v)
+}
+
+func (s *Server) start(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Settings Settings `json:"settings"`
+		Task     string   `json:"task"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
+		reply(w, nil, err)
+		return
+	}
+	in.Task = strings.TrimSpace(in.Task)
+	in.Settings.Dir = strings.TrimSpace(in.Settings.Dir)
+	if in.Task == "" {
+		reply(w, nil, errors.New("Type a message first."))
+		return
+	}
+	if fi, err := os.Stat(in.Settings.Dir); err != nil || !fi.IsDir() || !filepath.IsAbs(in.Settings.Dir) {
+		reply(w, nil, errors.New("Choose a project folder first."))
+		return
+	}
+	in.Settings.Dir = filepath.Clean(in.Settings.Dir)
+	for _, a := range []string{Claude, Codex} {
+		if _, err := findAgent(a); err != nil {
+			reply(w, nil, fmt.Errorf("%s is not installed yet. Use the Install button in the sidebar.", displayName(a)))
+			return
+		}
+	}
+	if err := s.engine.Start(in.Settings, in.Task); err != nil {
+		reply(w, nil, err)
+		return
+	}
+	s.save(in.Settings)
+	reply(w, true, nil)
+}
+
+func (s *Server) events(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	s.clients.Add(1)
+	defer s.clients.Add(-1)
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	seq, _ := strconv.Atoi(r.Header.Get("Last-Event-ID"))
+	wake, stop := s.engine.subscribe()
+	defer stop()
+	ping := time.NewTicker(15 * time.Second)
+	defer ping.Stop()
+	for {
+		for _, ev := range s.engine.since(seq) {
+			raw, _ := json.Marshal(ev)
+			fmt.Fprintf(w, "id: %d\ndata: %s\n\n", ev.Seq, raw)
+			seq = ev.Seq
+		}
+		flusher.Flush()
+		select {
+		case <-r.Context().Done():
+			return
+		case <-wake:
+		case <-ping.C:
+			fmt.Fprint(w, ": ping\n\n")
+		}
+	}
+}
+
+type AgentStatus struct {
+	Agent string `json:"agent"`
+	State string `json:"state"` // missing, signedOut, ready
+}
+
+func agentStatuses(ctx context.Context) []AgentStatus {
+	out := []AgentStatus{{Agent: Claude}, {Agent: Codex}}
+	var wg sync.WaitGroup
+	for i := range out {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			path, err := findAgent(out[i].Agent)
+			if err != nil {
+				out[i].State = "missing"
+				return
+			}
+			args := []string{"auth", "status"}
+			if out[i].Agent == Codex {
+				args = []string{"login", "status"}
+			}
+			ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, path, args...)
+			prepare(cmd)
+			cmd.Cancel = func() error { return killTree(cmd) }
+			cmd.WaitDelay = 2 * time.Second
+			out[i].State = "ready"
+			if cmd.Run() != nil {
+				out[i].State = "signedOut"
+			}
+		}()
+	}
+	wg.Wait()
+	return out
+}
+
+// setup opens a visible terminal running the official installer or sign-in.
+func setup(agent, action string) error {
+	if agent != Claude && agent != Codex {
+		return errors.New("unknown agent")
+	}
+	switch action {
+	case "install":
+		url := "https://claude.ai/install.ps1"
+		if agent == Codex {
+			url = "https://chatgpt.com/codex/install.ps1"
+		}
+		return openTerminal("irm " + url + " | iex")
+	case "login":
+		path, err := findAgent(agent)
+		if err != nil {
+			return err
+		}
+		sub := " auth login"
+		if agent == Codex {
+			sub = " login"
+		}
+		return openTerminal("& '" + strings.ReplaceAll(path, "'", "''") + "'" + sub)
+	}
+	return errors.New("unknown action")
+}

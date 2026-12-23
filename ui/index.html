@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Tandem</title>
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#f6f7f9,#15171b);--panel:light-dark(#fff,#1c1f24);--line:light-dark(#dcdfe5,#31353d);
+ --ink:light-dark(#1b1e24,#e7e9ed);--dim:light-dark(#5b626e,#9aa1ad);
+ --claude:light-dark(#b4502e,#e58a68);--codex:light-dark(#0b7a63,#4fc3a5);
+ --bad:light-dark(#b3261e,#f2938c);--btn:light-dark(#22262e,#e7e9ed);--btnink:light-dark(#fff,#15171b)}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:grid;grid-template-columns:272px 1fr;background:var(--bg);color:var(--ink);font:14px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:5px 11px}
+button:hover:not(:disabled){border-color:var(--dim)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--codex);outline-offset:1px}
+.primary{background:var(--btn);color:var(--btnink);border-color:var(--btn)}
+aside{background:var(--panel);border-right:1px solid var(--line);padding:18px 16px;overflow:auto;display:flex;flex-direction:column;gap:18px}
+h1{font-size:18px;margin:0;font-weight:650}
+fieldset{border:0;margin:0;padding:0;min-width:0}
+legend,.label{font-weight:600;font-size:13px;padding:0;margin-bottom:6px;display:block}
+input[type=text],input[type=number],textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 9px}
+.row{display:flex;gap:6px;align-items:center}
+.row input{flex:1;min-width:0}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg label{text-align:center;padding:5px;cursor:pointer}
+.seg label+label{border-left:1px solid var(--line)}
+.seg input{position:absolute;opacity:0}
+.seg label:has(:checked){background:var(--btn);color:var(--btnink)}
+.seg label:has(:focus-visible){outline:2px solid var(--codex);outline-offset:-2px}
+.hint{color:var(--dim);font-size:12.5px;margin:6px 0 0}
+.agent{display:flex;align-items:center;gap:8px;min-height:34px}
+.agent b{font-weight:600}.agent span{color:var(--dim);flex:1}
+.claude b,.claude .who{color:var(--claude)}.codex b,.codex .who{color:var(--codex)}
+details summary{cursor:pointer;font-weight:600;font-size:13px}
+details .field{margin-top:12px}
+.check{display:flex;gap:8px;align-items:flex-start}.check input{margin-top:4px}
+main{display:flex;flex-direction:column;min-width:0;height:100vh}
+#log{flex:1;overflow:auto;padding:26px 28px}
+#log>*{max-width:760px;margin:0 auto 20px}
+#empty{padding-top:14vh}
+#empty h2{font-size:22px;font-weight:650;margin:0 0 8px}
+#empty p{margin:0 0 8px;color:var(--dim);max-width:58ch}
+.user{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:11px 15px;white-space:pre-wrap;overflow-wrap:anywhere}
+/* The two agents sit on opposite sides, so you can follow the exchange at a glance. */
+.step.claude{padding-right:52px}.step.codex{padding-left:52px}
+.head{display:flex;gap:8px;align-items:baseline;margin-bottom:4px}
+.who{font-weight:650}.what{color:var(--dim)}
+.body{overflow-wrap:anywhere}
+.body p{margin:0 0 9px;white-space:pre-wrap}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;overflow:auto;margin:0 0 10px}
+code,pre,.tools li{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace;font-size:12.5px}
+.tools{margin:2px 0 8px}.tools summary{font-weight:400;color:var(--dim)}
+.tools ul{margin:6px 0 0;padding:0;list-style:none;color:var(--dim)}
+.tools li{overflow-wrap:anywhere;padding:1px 0 1px 14px}
+.busy::after{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;animation:p 1.2s infinite alternate;align-self:center}
+@keyframes p{to{opacity:.2}}
+@media(prefers-reduced-motion:reduce){.busy::after{animation:none}}
+.end{border-top:1px solid var(--line);padding-top:10px;color:var(--dim);white-space:pre-wrap;overflow-wrap:anywhere}
+.end.bad,#err{color:var(--bad)}
+form{border-top:1px solid var(--line);background:var(--panel);padding:14px 28px}
+form>div{max-width:760px;margin:auto}
+textarea{resize:none;height:68px;display:block}
+.actions{display:flex;gap:8px;align-items:center;margin-top:8px}
+#err{flex:1;min-width:0;font-size:13px}
+</style>
+<aside>
+  <h1>Tandem</h1>
+  <div><label class="label" for="dir">Project folder</label>
+    <div class="row"><input type="text" id="dir" spellcheck="false" placeholder="No folder chosen"><button id="pick">Browse</button></div></div>
+  <fieldset><legend>What should they do?</legend>
+    <div class="seg"><label><input type="radio" name="mode" value="build">Build</label><label><input type="radio" name="mode" value="discuss">Discuss</label></div>
+    <p class="hint" id="modeHint"></p></fieldset>
+  <fieldset><legend>Who leads?</legend>
+    <div class="seg"><label><input type="radio" name="lead" value="claude">Claude</label><label><input type="radio" name="lead" value="codex">ChatGPT</label></div></fieldset>
+  <div><label class="label" for="rounds" id="roundsLabel">Reviews at most</label><input type="number" id="rounds" min="1" max="10"></div>
+  <div><div class="row" style="margin-bottom:2px"><span class="label" style="flex:1;margin:0">Accounts</span><button id="check">Check again</button></div>
+    <div id="agents"></div></div>
+  <details><summary>More options</summary>
+    <div class="field check"><input type="checkbox" id="claudeCommands"><div><label for="claudeCommands">Let Claude run commands</label>
+      <p class="hint">Needed for tests and builds. These run with your full Windows access, without asking. ChatGPT runs commands inside Codex's sandbox.</p></div></div>
+    <div class="field"><label class="label" for="claudeModel">Claude model</label><input type="text" id="claudeModel" spellcheck="false" placeholder="Default"></div>
+    <div class="field"><label class="label" for="codexModel">ChatGPT model</label><input type="text" id="codexModel" spellcheck="false" placeholder="Default"></div>
+  </details>
+</aside>
+<main>
+  <div id="log" aria-live="polite"></div>
+  <form id="form"><div>
+    <textarea id="task" aria-label="Message" placeholder="Describe what you want them to work on"></textarea>
+    <div class="actions"><div id="err" role="alert"></div><button type="button" id="reset">New conversation</button><button type="button" id="stop" hidden>Stop</button><button class="primary" id="send">Start</button></div>
+  </div></form>
+</main>
+<script>
+const $=id=>document.getElementById(id), token=location.hash.slice(1), names={claude:'Claude',codex:'ChatGPT'};
+const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
+async function api(path,body){
+  const r=await fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:{'X-Token':token},body:body===undefined?undefined:JSON.stringify(body)});
+  const j=await r.json(); if(!r.ok) throw new Error(j.error); return j;
+}
+const attempt=async f=>{$('err').textContent='';try{return await f()}catch(e){$('err').textContent=e.message}};
+const radio=(n,v)=>{const q=document.querySelector(`[name=${n}]${v?`[value=${v}]`:':checked'}`);if(v)q.checked=true;return q.value};
+function hints(){
+  const build=radio('mode')==='build';
+  $('modeHint').textContent=build?'The lead plans and edits files. The other checks the plan and reviews the work.':'They debate your question. No files are changed.';
+  $('roundsLabel').textContent=build?'Reviews at most':'Rounds of discussion';
+}
+document.querySelectorAll('[name=mode]').forEach(r=>r.onchange=hints);
+
+// All model output is added as text, never as HTML.
+function inline(p,s){for(const part of s.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)){
+  if(/^`.+`$/.test(part))p.append(el('code','',part.slice(1,-1)));
+  else if(/^\*\*.+\*\*$/.test(part))p.append(el('strong','',part.slice(2,-2)));
+  else p.append(part)}}
+function render(box,text){text.split(/^[ \t]*```[^\n]*\n?/m).forEach((chunk,i)=>{
+  if(i%2)box.append(el('pre','',chunk.trimEnd()));
+  else for(const para of chunk.split(/\n{2,}/))if(para.trim()){const p=el('p');inline(p,para.trim());box.append(p)}})}
+
+const log=$('log');let step=null,tools=null;
+function empty(){log.replaceChildren();const d=el('div');d.id='empty';
+  d.append(el('h2','','Put Claude and ChatGPT on the same project'),el('p','','Choose a folder, pick who leads, then describe the task below. You can follow the whole exchange here and stop it at any time.'),el('p','','Build changes the files in that folder, so keep a backup or use Git.'));log.append(d)}
+function running(on){$('stop').hidden=!on;$('send').disabled=$('reset').disabled=on;$('send').textContent=on?'Working':'Start'}
+function show(e){
+  const pinned=log.scrollHeight-log.scrollTop-log.clientHeight<80;
+  if(e.type==='clear'){step=null;empty();running(false);return}
+  $('empty')?.remove();
+  if(e.type==='user'){log.append(el('div','user',e.text));running(true)}
+  if(e.type==='step'){step=el('section','step '+e.agent);const h=el('div','head busy');h.append(el('span','who',names[e.agent]),el('span','what',e.text));step.append(h,el('div','body'));log.append(step);tools=null}
+  if(e.type==='text'&&step){render(step.lastChild,e.text);tools=null}
+  if(e.type==='tool'&&step){
+    if(!tools){tools=el('details','tools');tools.append(el('summary'),el('ul'));step.lastChild.append(tools)}
+    tools.lastChild.append(el('li','',e.text));const n=tools.lastChild.children.length;tools.firstChild.textContent=n===1?'1 action':n+' actions'}
+  if(e.type==='stepEnd'&&step)step.firstChild.classList.remove('busy');
+  if(e.type==='runEnd'){log.append(el('div','end'+(e.ok?'':' bad'),e.text));running(false)}
+  if(pinned)log.scrollTop=log.scrollHeight;
+}
+const say={missing:'Not installed',signedOut:'Signed out',ready:'Ready'};
+async function agents(){
+  $('check').disabled=true;
+  if(!$('agents').children.length)$('agents').append(el('p','hint','Checking'));
+  await attempt(async()=>{const list=await api('agents');$('agents').replaceChildren(...list.map(a=>{
+    const d=el('div','agent '+a.agent);d.append(el('b','',names[a.agent]),el('span','',say[a.state]));
+    if(a.state!=='ready'){const action=a.state==='missing'?'install':'login',b=el('button','',action==='install'?'Install':'Sign in');
+      b.onclick=()=>attempt(()=>api('setup',{agent:a.agent,action}));d.append(b)}
+    return d}))});
+  $('check').disabled=false;
+}
+$('check').onclick=agents;
+$('pick').onclick=()=>attempt(async()=>{const r=await api('pick',{});if(r.dir)$('dir').value=r.dir});
+$('stop').onclick=()=>attempt(()=>api('stop',{}));
+$('reset').onclick=()=>attempt(()=>api('reset',{}));
+$('task').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!$('send').disabled)$('form').requestSubmit()}};
+$('form').onsubmit=e=>{e.preventDefault();attempt(async()=>{
+  await api('run',{task:$('task').value,settings:{dir:$('dir').value,mode:radio('mode'),lead:radio('lead'),rounds:+$('rounds').value,claudeModel:$('claudeModel').value.trim(),codexModel:$('codexModel').value.trim(),claudeCommands:$('claudeCommands').checked}});
+  $('task').value=''})};
+empty();
+attempt(async()=>{const s=await api('settings');for(const k of ['dir','rounds','claudeModel','codexModel'])$(k).value=s[k];$('claudeCommands').checked=s.claudeCommands;radio('mode',s.mode);radio('lead',s.lead);hints();
+  new EventSource('/api/events?t='+token).onmessage=m=>show(JSON.parse(m.data));agents()});
+</script>
+</html>
