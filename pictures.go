@@ -33,6 +33,8 @@ type pictures struct {
 	dir string
 	mu  sync.Mutex
 	ids map[string]string // id to content type
+
+	uploads *uploads // other files
 }
 
 func newPictures() (*pictures, error) {
@@ -44,7 +46,11 @@ func newPictures() (*pictures, error) {
 		}
 	}
 	dir, err := os.MkdirTemp("", "tandem-pictures-")
-	return &pictures{dir: dir, ids: map[string]string{}}, err
+	if err != nil {
+		return nil, err
+	}
+	up, err := newUploads(dir)
+	return &pictures{dir: dir, ids: map[string]string{}, uploads: up}, err
 }
 
 func (p *pictures) close() { os.RemoveAll(p.dir) }

@@ -47,6 +47,7 @@ type Turn struct {
 	Write         bool     // false keeps the agent read-only
 	Pictures      []string // image files to send with the prompt
 	AllowCommands bool     // Claude only: Codex runs commands inside its own sandbox
+	Extras        bool     // load the user's connectors, plugins and skills too
 }
 
 // Result is what an agent hands back at the end of its turn.
@@ -56,7 +57,8 @@ type Result struct {
 	Files   []string
 }
 
-// Sink receives progress while a turn runs. kind is "text" or "tool".
+// Sink receives progress while a turn runs. kind is "text", "tool" or "limit",
+// which comes with a Limit as JSON.
 type Sink func(kind, text string)
 
 // Runner runs a turn. Tests swap in a fake.
@@ -112,14 +114,26 @@ func codexNeedsWindowsSandbox() bool {
 func buildArgs(t Turn, windowsSandbox bool) []string {
 	if t.Agent == Claude {
 		args := []string{"-p", "--output-format", "stream-json", "--verbose"}
+		// Every tool's description is sent again with each request the agent makes.
+		// Connectors, skills and unused tools can be many times larger than the
+		// work itself, so they are off unless the user wants them.
+		tools := "Read,Grep,Glob"
 		if t.Write {
-			// Questions go through Tandem, which can show them. See intro.
-			args = append(args, "--permission-mode", "acceptEdits", "--disallowedTools=AskUserQuestion")
+			tools += ",Edit,Write"
+			args = append(args, "--permission-mode", "acceptEdits")
 			if t.AllowCommands {
+				tools += ",Bash,PowerShell"
 				args = append(args, "--allowedTools=Bash,PowerShell")
 			}
+		}
+		if !t.Extras {
+			args = append(args, "--strict-mcp-config", "--disable-slash-commands")
+		}
+		if t.Extras && t.Write {
+			// Questions go through Tandem, which can show them. See intro.
+			args = append(args, "--disallowedTools=AskUserQuestion")
 		} else {
-			args = append(args, "--tools=Read,Grep,Glob")
+			args = append(args, "--tools="+tools)
 		}
 		if t.Model != "" {
 			args = append(args, "--model", t.Model)
@@ -143,6 +157,9 @@ func buildArgs(t Turn, windowsSandbox bool) []string {
 	if windowsSandbox {
 		args = append(args, "-c", "windows.sandbox=unelevated")
 	}
+	if !t.Extras {
+		args = append(args, "-c", "features.apps=false", "-c", "features.plugins=false", "-c", "model_auto_compact_token_limit=120000")
+	}
 	if t.Model != "" {
 		args = append(args, "--model", t.Model)
 	}
@@ -158,6 +175,12 @@ func buildArgs(t Turn, windowsSandbox bool) []string {
 	return append(args, "-")
 }
 
+// leanEnv keeps Claude Code from loading what a step does not need. A long
+// conversation is summed up earlier, because all of it is read at each request.
+func leanEnv() []string {
+	return append(os.Environ(), "ENABLE_CLAUDEAI_MCP_SERVERS=false", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "CLAUDE_CODE_AUTO_COMPACT_WINDOW=120000")
+}
+
 func runCLI(ctx context.Context, t Turn, sink Sink) (Result, error) {
 	path, err := findAgent(t.Agent)
 	if err != nil {
@@ -165,6 +188,9 @@ func runCLI(ctx context.Context, t Turn, sink Sink) (Result, error) {
 	}
 	cmd := exec.CommandContext(ctx, path, buildArgs(t, codexNeedsWindowsSandbox())...)
 	cmd.Dir = t.Dir
+	if t.Agent == Claude && !t.Extras {
+		cmd.Env = leanEnv()
+	}
 	input := t.Prompt
 	if t.Agent == Claude && len(t.Pictures) > 0 {
 		if input, err = claudeInput(t.Prompt, t.Pictures); err != nil {
@@ -274,11 +300,24 @@ func (p *parser) claude(line []byte) {
 		Denials []struct {
 			Tool string `json:"tool_name"`
 		} `json:"permission_denials"`
+		Limits struct {
+			Windows struct {
+				FiveHour *struct {
+					Used   float64 `json:"utilization"` // 0 to 1
+					Resets int64   `json:"resetsAt"`
+				} `json:"five_hour"`
+			} `json:"unifiedWindows"`
+		} `json:"rate_limit_info"`
 	}
 	if json.Unmarshal(line, &e) != nil {
 		return
 	}
 	switch e.Type {
+	case "rate_limit_event":
+		if w := e.Limits.Windows.FiveHour; w != nil {
+			raw, _ := json.Marshal(Limit{Percent: w.Used * 100, Resets: w.Resets})
+			p.sink("limit", string(raw))
+		}
 	case "assistant":
 		if e.Parent != nil {
 			return // a subagent's inner steps

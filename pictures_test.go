@@ -75,17 +75,17 @@ func TestPicturesReachBothAgents(t *testing.T) {
 		return res, err
 	}
 	e := withStores(t, run)
-	s := defaultSettings()
+	s := planned()
 	s.Dir = t.TempDir()
 	os.WriteFile(filepath.Join(s.Dir, "art.png"), testPNG(color.Black), 0o644)
 	id, err := e.pictures.add(testPNG(color.White), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.Start(s, "x", "../../etc/passwd") == nil {
+	if e.Start(s, "x", Attached{Pictures: []string{"../../etc/passwd"}}) == nil {
 		t.Fatal("took an id it never gave out")
 	}
-	if err := e.Start(s, "", id); err != nil {
+	if err := e.Start(s, "", Attached{Pictures: []string{id}}); err != nil {
 		t.Fatal(err)
 	}
 	if end := finish(t, e); !end.OK {
@@ -176,7 +176,7 @@ func TestEngineUndo(t *testing.T) {
 		}
 		return Result{Text: "VERDICT: APPROVED", Session: tn.Agent}, nil
 	})
-	s := defaultSettings()
+	s := planned()
 	s.Dir = dir
 	undo := func() {
 		t.Helper()
@@ -194,7 +194,7 @@ func TestEngineUndo(t *testing.T) {
 	undo()
 	same(t, "undo", read(t, dir), map[string]string{"a": "1"})
 	seen := len(prompts)
-	if err := e.Start(s, "again"); err != nil {
+	if err := e.Start(s, "again", Attached{}); err != nil {
 		t.Fatal(err)
 	}
 	<-stop

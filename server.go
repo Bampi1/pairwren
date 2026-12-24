@@ -92,18 +92,18 @@ func (s *Server) handler() http.Handler {
 	})
 	mux.HandleFunc("POST /api/say", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Text     string
-			Pictures []string
+			Text string
+			Attached
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
 			reply(w, nil, err)
 			return
 		}
-		if in.Text = strings.TrimSpace(in.Text); in.Text == "" && len(in.Pictures) == 0 {
+		if in.Text = strings.TrimSpace(in.Text); in.Text == "" && in.none() {
 			reply(w, nil, errors.New("Type a message first."))
 			return
 		}
-		reply(w, true, s.engine.Say(in.Text, in.Pictures...))
+		reply(w, true, s.engine.Say(in.Text, in.Attached))
 	})
 	mux.HandleFunc("POST /api/picture", func(w http.ResponseWriter, r *http.Request) {
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPictureBytes))
@@ -112,11 +112,19 @@ func (s *Server) handler() http.Handler {
 			return
 		}
 		if s.engine.pictures == nil {
-			reply(w, nil, errors.New("Pictures are not available, because Tandem could not make a folder for them."))
+			reply(w, nil, errNoStore)
 			return
 		}
 		id, err := s.engine.pictures.add(data, false)
 		reply(w, map[string]string{"id": id}, err)
+	})
+	mux.HandleFunc("POST /api/file", func(w http.ResponseWriter, r *http.Request) {
+		if s.engine.pictures == nil {
+			reply(w, nil, errNoStore)
+			return
+		}
+		id, name, err := s.engine.pictures.uploads.add(r.URL.Query().Get("name"), http.MaxBytesReader(w, r.Body, maxFileBytes+1))
+		reply(w, map[string]string{"id": id, "name": name}, err)
 	})
 	mux.HandleFunc("GET /api/picture/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if s.engine.pictures == nil {
@@ -205,7 +213,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Settings Settings `json:"settings"`
 		Task     string   `json:"task"`
-		Pictures []string `json:"pictures"`
+		Attached
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
 		reply(w, nil, err)
@@ -213,7 +221,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Task = strings.TrimSpace(in.Task)
 	in.Settings.Dir = strings.TrimSpace(in.Settings.Dir)
-	if in.Task == "" && len(in.Pictures) == 0 {
+	if in.Task == "" && in.none() {
 		reply(w, nil, errors.New("Type a message first."))
 		return
 	}
@@ -228,7 +236,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.engine.Start(in.Settings, in.Task, in.Pictures...); err != nil {
+	if err := s.engine.Start(in.Settings, in.Task, in.Attached); err != nil {
 		reply(w, nil, err)
 		return
 	}
@@ -302,7 +310,10 @@ func agentStatuses(ctx context.Context) []AgentStatus {
 				return
 			}
 			// On an error the menu offers only the default, which always works.
+			limit := make(chan *Limit, 1)
+			go func() { limit <- readLimit(ctx, out[i].Agent) }()
 			out[i].Details, _ = agentDetails(ctx, out[i].Agent, path)
+			out[i].Limit = <-limit
 		}()
 	}
 	wg.Wait()

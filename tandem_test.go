@@ -27,7 +27,7 @@ func (f *fake) run(_ context.Context, t Turn, sink Sink) (Result, error) {
 
 func runToEnd(t *testing.T, e *Engine, s Settings) Event {
 	t.Helper()
-	if err := e.Start(s, "make a thing"); err != nil {
+	if err := e.Start(s, "make a thing", Attached{}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -41,7 +41,7 @@ func runToEnd(t *testing.T, e *Engine, s Settings) Event {
 
 func TestBuildFixesUntilApproved(t *testing.T) {
 	f := &fake{replies: []string{"plan", "fine", "built", "bug in a.go\nVERDICT: CHANGES NEEDED", "fixed", "good\n**VERDICT: APPROVED**"}}
-	end := runToEnd(t, newEngine(f.run), defaultSettings())
+	end := runToEnd(t, newEngine(f.run), planned())
 	if !end.OK || end.Text != "ChatGPT approved Claude's work." {
 		t.Fatalf("unexpected end: %+v", end)
 	}
@@ -62,7 +62,7 @@ func TestBuildFixesUntilApproved(t *testing.T) {
 
 func TestBuildStopsAtReviewLimit(t *testing.T) {
 	f := &fake{}
-	s := defaultSettings()
+	s := planned()
 	s.Rounds = 2
 	end := runToEnd(t, newEngine(f.run), s)
 	if len(f.turns) != 6 || !strings.Contains(end.Text, "Review limit reached") {
@@ -72,7 +72,7 @@ func TestBuildStopsAtReviewLimit(t *testing.T) {
 
 func TestDiscussNeverWrites(t *testing.T) {
 	f := &fake{}
-	s := defaultSettings()
+	s := planned()
 	s.Mode, s.Lead, s.Rounds = "discuss", Codex, 2
 	runToEnd(t, newEngine(f.run), s)
 	if len(f.turns) != 5 || f.turns[0].Agent != Codex || f.turns[4].Agent != Codex {
@@ -90,10 +90,10 @@ func TestStopEndsRun(t *testing.T) {
 		<-ctx.Done()
 		return Result{}, ctx.Err()
 	})
-	if err := e.Start(defaultSettings(), "x"); err != nil {
+	if err := e.Start(planned(), "x", Attached{}); err != nil {
 		t.Fatal(err)
 	}
-	if e.Start(defaultSettings(), "y") != errBusy {
+	if e.Start(planned(), "y", Attached{}) != errBusy {
 		t.Error("a second run was allowed")
 	}
 	e.Stop()
@@ -124,7 +124,7 @@ func TestArgs(t *testing.T) {
 		t.Error("commands allowed without opting in")
 	}
 	got := strings.Join(buildArgs(Turn{Agent: Codex, Write: true, Effort: "high", Session: "abc"}, false), " ")
-	if got != "exec --json --skip-git-repo-check --sandbox workspace-write -c model_reasoning_effort=high resume abc -" {
+	if got != "exec --json --skip-git-repo-check --sandbox workspace-write -c features.apps=false -c features.plugins=false -c model_auto_compact_token_limit=120000 -c model_reasoning_effort=high resume abc -" {
 		t.Error(got)
 	}
 }

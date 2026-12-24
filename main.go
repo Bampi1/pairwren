@@ -19,6 +19,7 @@ func main() {
 	}
 	engine := newEngine(runCLI)
 	engine.attention = flashWindow
+	engine.limit = readLimit
 	if pics, err := newPictures(); err == nil {
 		engine.pictures = pics
 		defer pics.close()

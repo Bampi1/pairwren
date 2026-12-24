@@ -20,15 +20,29 @@ billing. Both count Tandem's work towards your normal usage limits.
 
 ## Modes
 
-**Build:** the lead writes a plan, the other checks it, the lead does the work,
-and the other reviews it. Fixes and reviews repeat until the reviewer approves or
-the review limit is reached.
+**Build:** the lead does the work and the other reviews it. Fixes and reviews
+repeat until the reviewer approves or the review limit is reached. With **Plan
+before building** in **Settings**, they write and check a plan first.
 
 **Discuss:** they debate your question, then the lead writes a conclusion. No
 files change.
 
 A follow-up message continues the same conversation until you choose **New
 conversation** or another folder.
+
+## Usage
+
+The sidebar shows how much of each 5-hour limit is used, if the tool reports it.
+Each run ends with what it used, which includes anything else you did with that
+account in the meantime.
+
+- A run that has used 20% of a 5-hour limit pauses and asks you before its next step.
+  You can change the number in **Settings**. It cannot pause in the middle of a step.
+- Your connectors, plugins and skills are off, because their descriptions are sent
+  again with every request. Turn on **Use my connectors and plugins** for a job that
+  needs them. MCP servers in Codex's own `config.toml` are always loaded.
+- The lead uses the most, so swap who leads to spare the other account. A smaller
+  model, lower effort and a new conversation for a new job also save a lot.
 
 ## Talking to them
 
@@ -42,10 +56,16 @@ three questions per step.
 **You can join in.** Send a message while they work, and each of them gets it at
 the start of its next step.
 
-## Pictures
+## Files and pictures
 
-**Send pictures** with the picture button, by pasting, or by dropping them on the
-window, up to six per message. Both agents see them.
+**Send files** with the paper clip, by pasting, or by dropping them on the window, up
+to ten per message and 50 MB each. Tandem copies them to `attachments` in the project
+folder, so both agents can open them and the project can use them. Word, Excel and
+PowerPoint files also get a `.txt` with their text. What an agent can make of other
+kinds, such as music or video, depends on the agent.
+
+**Send pictures** the same way, up to six per message. Both agents see them, and they
+are not copied to the project.
 
 **They can show you pictures** of their work: an image in the project, or a picture of
 an HTML page. Tandem takes that one with Microsoft Edge, without internet access, so
@@ -99,6 +119,8 @@ Install Go, then run `./build.sh` (in Git Bash on Windows). Run the tests with
 | `engine.go` | The workflows and prompts |
 | `agents.go` | Running each agent and reading its output |
 | `details.go` | Reading each account's plan and models |
+| `limits.go` | Reading the usage limits and following what a run uses |
+| `files.go` | Files from the user |
 | `pictures.go` | Pictures to and from the agents |
 | `undo.go` | Undo and redo |
 | `server.go` | The local link between the window and the engine |

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -23,10 +24,15 @@ type Settings struct {
 	ClaudeEffort   string `json:"claudeEffort"`
 	CodexEffort    string `json:"codexEffort"`
 	ClaudeCommands bool   `json:"claudeCommands"`
+
+	// These decide how much of the usage limits a run takes.
+	PlanFirst bool `json:"planFirst"` // two more steps: a plan, and a check of it
+	Extras    bool `json:"extras"`    // connectors, plugins and skills
+	Pause     int  `json:"pause"`     // ask after this many percent of a 5-hour limit, 0 for never
 }
 
 func defaultSettings() Settings {
-	return Settings{Mode: "build", Lead: Claude, Rounds: 3}
+	return Settings{Mode: "build", Lead: Claude, Rounds: 2, Pause: 20}
 }
 
 // The first character may not be "-", so a model name can never act as a flag.
@@ -46,6 +52,9 @@ func (s Settings) validate() error {
 	if s.Rounds < 1 || s.Rounds > 10 {
 		return errors.New("rounds must be between 1 and 10")
 	}
+	if s.Pause < 0 || s.Pause > 100 {
+		return errors.New("the pause must be between 0 and 100 percent")
+	}
 	for _, m := range []string{s.ClaudeModel, s.CodexModel} {
 		if m != "" && !modelName.MatchString(m) {
 			return fmt.Errorf("%q is not a valid model name", m)
@@ -63,7 +72,7 @@ func (s Settings) validate() error {
 type Event struct {
 	Seq   int    `json:"seq"`
 	At    int64  `json:"at"`   // milliseconds since 1970
-	Type  string `json:"type"` // user, step, text, tool, picture, ask, answer, note, notice, undo, stepEnd, runEnd, clear
+	Type  string `json:"type"` // user, step, text, tool, picture, ask, answer, note, notice, limit, undo, stepEnd, runEnd, clear
 	Agent string `json:"agent,omitempty"`
 	Text  string `json:"text,omitempty"`
 	OK    bool   `json:"ok,omitempty"`
@@ -73,7 +82,10 @@ type Event struct {
 	Options []string `json:"options,omitempty"`
 
 	Pictures []string `json:"pictures,omitempty"` // ids
-	Undo     bool     `json:"undo,omitempty"`     // for "runEnd": this build can be undone
+	Files    []string `json:"files,omitempty"`    // paths in the project
+	Limit    *Limit   `json:"limit,omitempty"`
+	Pause    bool     `json:"pause,omitempty"` // for "ask": Tandem asks, because of the limit
+	Undo     bool     `json:"undo,omitempty"`  // for "runEnd": this build can be undone
 }
 
 // Engine passes work between the two agents and remembers their sessions, so
@@ -94,6 +106,10 @@ type Engine struct {
 
 	attention func() // called when an agent needs the user
 
+	limit   func(context.Context, string) *Limit // nil when not known
+	meter   *meter                               // of the current run
+	arrived []string                             // files the user added during this run
+
 	pictures *pictures
 	unseen   map[string][]string // pictures each agent has not been sent yet
 	undo     *undoStore          // nil turns undo off
@@ -102,7 +118,7 @@ type Engine struct {
 }
 
 func newEngine(r Runner) *Engine {
-	return &Engine{run: r, unseen: map[string][]string{}, subs: map[chan struct{}]bool{}, sessions: map[string]string{}, notes: map[string][]string{}, attention: func() {}}
+	return &Engine{run: r, unseen: map[string][]string{}, meter: newMeter(), subs: map[chan struct{}]bool{}, sessions: map[string]string{}, notes: map[string][]string{}, attention: func() {}}
 }
 
 func (e *Engine) emit(ev Event) {
@@ -143,14 +159,26 @@ func (e *Engine) subscribe() (chan struct{}, func()) {
 	return c, func() { e.mu.Lock(); delete(e.subs, c); e.mu.Unlock() }
 }
 
-var errBusy = errors.New("a run is already in progress")
+var (
+	errBusy    = errors.New("a run is already in progress")
+	errNoStore = errors.New("You cannot add pictures or files, because Tandem could not make a folder for them.")
+	errPaused  = errors.New("Stopped at the usage pause. The work so far is in the folder. Send a message to go on.")
+)
+
+// Attached is what comes with a message, as ids that the stores gave out.
+type Attached struct {
+	Pictures []string `json:"pictures"`
+	Files    []string `json:"files"`
+}
+
+func (a Attached) none() bool { return len(a.Pictures)+len(a.Files) == 0 }
 
 // Start begins a run in the background.
-func (e *Engine) Start(s Settings, task string, pics ...string) error {
+func (e *Engine) Start(s Settings, task string, with Attached) error {
 	if err := s.validate(); err != nil {
 		return err
 	}
-	files, err := e.pictureFiles(pics)
+	pics, err := e.pictureFiles(with.Pictures)
 	if err != nil {
 		return err
 	}
@@ -159,6 +187,11 @@ func (e *Engine) Start(s Settings, task string, pics ...string) error {
 	if e.cancel != nil || e.undoing {
 		return errBusy
 	}
+	files, err := e.placeFiles(s.Dir, with.Files, func(string) {})
+	if err != nil {
+		return err
+	}
+	e.meter, e.arrived = newMeter(), nil
 	if e.dir != s.Dir { // sessions belong to a folder
 		e.sessions = map[string]string{}
 		e.dir = s.Dir
@@ -171,17 +204,17 @@ func (e *Engine) Start(s Settings, task string, pics ...string) error {
 		if len(e.later) > 0 && e.sessions[a] != "" {
 			e.notes[a] = slices.Clone(e.later)
 		}
-		e.unseen[a] = slices.Clone(files)
+		e.unseen[a] = slices.Clone(pics)
 	}
 	e.later = nil
 	done := make(chan struct{})
 	e.finished = done
-	e.emitLocked(Event{Type: "user", Text: task, Pictures: pics})
+	e.emitLocked(Event{Type: "user", Text: task, Pictures: with.Pictures, Files: files})
 	go func() {
 		defer close(done)
 		defer cancel()
-		r := &recorder{store: e.undo, c: Checkpoint{Dir: filepath.Clean(s.Dir)}, off: e.undo == nil}
-		msg, err := e.workflow(context.WithValue(ctx, recorderKey{}, r), s, withPictures(task, len(pics)))
+		r := &recorder{store: e.undo, c: Checkpoint{Dir: filepath.Clean(s.Dir)}, off: e.undo == nil, mine: e.arrivedFiles}
+		msg, err := e.workflow(context.WithValue(ctx, recorderKey{}, r), s, withFiles(withPictures(task, len(pics)), files))
 		if e.undo != nil {
 			r.end()
 		}
@@ -195,8 +228,11 @@ func (e *Engine) Start(s Settings, task string, pics ...string) error {
 			msg = err.Error()
 		}
 		e.mu.Lock()
+		if used := e.meter.summary(); used != "" {
+			msg += "\n" + used
+		}
 		e.cancel = nil
-		e.emitLocked(Event{Type: "runEnd", Text: msg, OK: err == nil, Undo: r.saved})
+		e.emitLocked(Event{Type: "runEnd", Text: msg, OK: err == nil || errors.Is(err, errPaused), Undo: r.saved})
 		e.mu.Unlock()
 	}()
 	return nil
@@ -205,8 +241,8 @@ func (e *Engine) Start(s Settings, task string, pics ...string) error {
 // Say passes on a message the user sends during a run. If an agent is waiting
 // for an answer, this is the answer. Otherwise both agents get it at the start
 // of their next step.
-func (e *Engine) Say(text string, pics ...string) error {
-	files, err := e.pictureFiles(pics)
+func (e *Engine) Say(text string, with Attached) error {
+	pics, err := e.pictureFiles(with.Pictures)
 	if err != nil {
 		return err
 	}
@@ -215,20 +251,24 @@ func (e *Engine) Say(text string, pics ...string) error {
 	if e.cancel == nil {
 		return errors.New("The run has already finished. Send it again to start a new one.")
 	}
-	for _, a := range []string{Claude, Codex} {
-		e.unseen[a] = append(e.unseen[a], files...)
+	files, err := e.placeFiles(e.dir, with.Files, func(p string) { e.arrived = append(e.arrived, p) })
+	if err != nil {
+		return err
 	}
-	told := withPictures(text, len(pics))
+	for _, a := range []string{Claude, Codex} {
+		e.unseen[a] = append(e.unseen[a], pics...)
+	}
+	told := withFiles(withPictures(text, len(pics)), files)
 	if e.answer != nil {
 		e.answer <- told // has room for one, and is cleared here
 		e.answer = nil
-		e.emitLocked(Event{Type: "answer", Text: text, Pictures: pics})
+		e.emitLocked(Event{Type: "answer", Text: text, Pictures: with.Pictures, Files: files})
 		return nil
 	}
 	for _, a := range []string{Claude, Codex} {
 		e.notes[a] = append(e.notes[a], "The user says: "+told)
 	}
-	e.emitLocked(Event{Type: "note", Text: text, Pictures: pics})
+	e.emitLocked(Event{Type: "note", Text: text, Pictures: with.Pictures, Files: files})
 	return nil
 }
 
@@ -237,9 +277,69 @@ func (e *Engine) pictureFiles(ids []string) ([]string, error) {
 		return nil, nil
 	}
 	if e.pictures == nil {
-		return nil, errors.New("Pictures are not available, because Tandem could not make a folder for them.")
+		return nil, errNoStore
 	}
 	return e.pictures.paths(ids)
+}
+
+func (e *Engine) placeFiles(dir string, ids []string, claim func(string)) ([]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if e.pictures == nil {
+		return nil, errNoStore
+	}
+	return e.pictures.uploads.place(dir, ids, claim)
+}
+
+func (e *Engine) arrivedFiles() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Clone(e.arrived)
+}
+
+// noteLimit takes a new reading of an account's limit and shows it. asked is
+// false for one that a step reported by itself, which it does as it begins.
+func (e *Engine) noteLimit(agent string, l *Limit, asked bool) {
+	if l == nil {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if asked {
+		e.meter.readings[agent]++
+	}
+	e.meter.add(agent, *l)
+	e.emitLocked(Event{Type: "limit", Agent: agent, Limit: l})
+}
+
+// checkLimit pauses a run that has used a lot, before it starts another step.
+func (e *Engine) checkLimit(ctx context.Context, s Settings, agent string) error {
+	e.mu.Lock()
+	m := e.meter
+	over, used, last := m.over(agent, s.Pause), m.used[agent], m.last[agent]
+	e.mu.Unlock()
+	if !over {
+		return nil
+	}
+	name := displayName(agent)
+	const stop = "Stop here"
+	answer, err := e.ask(ctx, Event{Type: "ask", Agent: agent, To: "user", Pause: true, Options: []string{"Keep going", stop},
+		Text: fmt.Sprintf("This run has used about %.0f%% of %s's 5-hour limit, and %.0f%% of it is used in total. The next step uses more. Do you want to keep going?", used, name, last.Percent)})
+	if err != nil {
+		return err
+	}
+	if strings.EqualFold(strings.TrimSpace(answer), stop) {
+		return errPaused
+	}
+	e.mu.Lock()
+	m.asked[agent] = used
+	e.mu.Unlock()
+	if !strings.EqualFold(strings.TrimSpace(answer), "Keep going") { // they typed something else
+		e.tell(agent, "The user says: "+answer)
+		e.tell(other(agent), "The user says: "+answer)
+	}
+	return nil
 }
 
 // withPictures tells the agents that images come with a message.
@@ -345,10 +445,14 @@ func (e *Engine) takeNotes(agent string) string {
 
 // askUser shows a question and waits, however long it takes, for the answer.
 func (e *Engine) askUser(ctx context.Context, agent string, q question) (string, error) {
+	return e.ask(ctx, Event{Type: "ask", Agent: agent, To: "user", Text: q.text, Options: q.options})
+}
+
+func (e *Engine) ask(ctx context.Context, ev Event) (string, error) {
 	c := make(chan string, 1)
 	e.mu.Lock()
 	e.answer = c
-	e.emitLocked(Event{Type: "ask", Agent: agent, To: "user", Text: q.text, Options: q.options})
+	e.emitLocked(ev)
 	e.mu.Unlock()
 	e.attention()
 	select {
@@ -468,8 +572,21 @@ func (e *Engine) show(ctx context.Context, dir, agent string, all []showing) {
 // step is a single run of one agent. It returns the question the agent ended
 // with, if any.
 func (e *Engine) step(ctx context.Context, s Settings, agent, title, prompt string, write bool) (Result, *question, error) {
+	if err := e.checkLimit(ctx, s, agent); err != nil {
+		return Result{}, nil, err
+	}
 	e.emit(Event{Type: "step", Agent: agent, Text: title})
-	t := Turn{Agent: agent, Dir: s.Dir, Pictures: e.takePictures(agent), Prompt: e.takeNotes(agent) + prompt, Write: write, AllowCommands: s.ClaudeCommands, Model: s.ClaudeModel, Effort: s.ClaudeEffort}
+	e.mu.Lock()
+	first := e.meter.last[agent] == nil
+	e.mu.Unlock()
+	read := make(chan struct{})
+	go func() { // where this run starts counting from
+		defer close(read)
+		if first && e.limit != nil {
+			e.noteLimit(agent, e.limit(ctx, agent), true)
+		}
+	}()
+	t := Turn{Extras: s.Extras && write, Agent: agent, Dir: s.Dir, Pictures: e.takePictures(agent), Prompt: e.takeNotes(agent) + prompt, Write: write, AllowCommands: s.ClaudeCommands, Model: s.ClaudeModel, Effort: s.ClaudeEffort}
 	if agent == Codex {
 		t.Model, t.Effort = s.CodexModel, s.CodexEffort
 	}
@@ -481,6 +598,13 @@ func (e *Engine) step(ctx context.Context, s Settings, agent, title, prompt stri
 	}
 	var showings []showing
 	res, err := e.run(ctx, t, func(kind, text string) {
+		if kind == "limit" {
+			var l Limit
+			if json.Unmarshal([]byte(text), &l) == nil {
+				e.noteLimit(agent, &l, false)
+			}
+			return
+		}
 		if kind == "text" {
 			var more []showing
 			text, more = splitShowings(text)
@@ -506,6 +630,9 @@ func (e *Engine) step(ctx context.Context, s Settings, agent, title, prompt stri
 	res.Text, _ = splitShowings(res.Text)
 	e.show(ctx, s.Dir, agent, showings)
 	e.emit(Event{Type: "stepEnd", Agent: agent, OK: err == nil})
+	if <-read; e.limit != nil && ctx.Err() == nil {
+		e.noteLimit(agent, e.limit(ctx, agent), true)
+	}
 	if err != nil {
 		return res, nil, fmt.Errorf("%s could not finish: %w", displayName(agent), err)
 	}
@@ -573,6 +700,8 @@ func intro(self string) string {
 	return fmt.Sprintf("You are %s, working with %s, another AI model, on the project in the current folder. "+
 		"A program called Tandem passes messages between you. Judge your partner's points on their merits: "+
 		"agree when they are right and say why when they are not. Keep messages short and specific. "+
+		"Both of you work within the user's usage limits, so do only what the request needs: open only the files that matter, "+
+		"do not read or check the same thing twice, and do not add extras nobody asked for. "+
 		"Nobody can approve commands while you work.\n\n"+
 		"You can ask one question at a time, of the user or of %s. Ask when the answer would change what you do and the request and the project do not settle it, "+
 		"such as a choice of look, scope or behaviour that belongs to the user. Do not ask for permission to go on. "+
@@ -598,20 +727,17 @@ func (e *Engine) build(ctx context.Context, s Settings, task string) (string, er
 	leadName, partnerName := displayName(lead), displayName(partner)
 	request := quote("The user's request", task)
 
-	plan, err := e.turn(ctx, s, lead, "Plan", intro(lead)+"You lead this task."+request+
-		"Look at the project and write a short plan. Do not change any files yet.", false)
-	if err != nil {
-		return "", err
+	report := "Finish with a short report, at most eight lines: what you changed, what you tested, and what you could not test."
+	job := intro(lead) + "You lead this task." + request + "Look at what you need in the project, then do the work in the project folder. " + report
+	reviewer := intro(partner) + leadName + " leads this task and you review it." + request
+	if s.PlanFirst {
+		brief, err := e.checkedPlan(ctx, s, lead, partner, request)
+		if err != nil {
+			return "", err
+		}
+		job, reviewer = brief+report, ""
 	}
-	critique, err := e.turn(ctx, s, partner, "Check the plan", intro(partner)+leadName+" leads this task and you review it."+request+
-		"Here is the plan:"+quote(leadName+"'s plan", plan.Text)+
-		"Look at the project and say what is wrong, risky or missing in the plan. If it is good, say so in one line. Do not change any files.", false)
-	if err != nil {
-		return "", err
-	}
-	work, err := e.turn(ctx, s, lead, "Build", partnerName+" reviewed your plan:"+quote(partnerName+"'s review", critique.Text)+
-		"Now do the work in the project folder, taking on the points you agree with. "+
-		"Finish by saying what you changed, what you tested, and what you could not test.", true)
+	work, err := e.turn(ctx, s, lead, "Build", job, true)
 	if err != nil {
 		return "", err
 	}
@@ -623,13 +749,14 @@ func (e *Engine) build(ctx context.Context, s Settings, task string) (string, er
 			changed = "Files edited so far:\n- " + strings.Join(files, "\n- ")
 		}
 		review, err := e.turn(ctx, s, partner, fmt.Sprintf("Review %d of %d", round, limit),
-			leadName+" has done this work:"+quote(leadName+"'s report", work.Text)+changed+
+			reviewer+leadName+" has done this work:"+quote(leadName+"'s report", work.Text)+changed+
 				"\n\nRead the actual files and check them against the user's request. Do not change any files. "+
-				"List only problems worth fixing, with file names.\n\n"+
+				"List only problems that break the request or would trouble the user, with file names. Matters of taste are not a reason for another round.\n\n"+
 				"End with exactly one of these as the last line:\nVERDICT: APPROVED\nVERDICT: CHANGES NEEDED", false)
 		if err != nil {
 			return "", err
 		}
+		reviewer = "" // from now on it is in the reviewer's session
 		// A message from the user that the lead has not seen always gets handled,
 		// even after an approval or at the limit.
 		if e.hasNotes(lead) && (approved(review.Text) || round == limit) {
@@ -640,12 +767,31 @@ func (e *Engine) build(ctx context.Context, s Settings, task string) (string, er
 			return fmt.Sprintf("Review limit reached. %s's last review still has open points, so read it before you use the result. Send a message to keep going.", partnerName), nil
 		}
 		work, err = e.turn(ctx, s, lead, "Fix", partnerName+" reviewed your work:"+quote(partnerName+"'s review", review.Text)+
-			"Fix the points you agree with. For any you disagree with, explain why. Finish by saying what you changed.", true)
+			"Fix the points you agree with. For any you disagree with, say why in a line. Finish by saying what you changed, in at most eight lines.", true)
 		if err != nil {
 			return "", err
 		}
 		files = merge(files, work.Files)
 	}
+}
+
+// checkedPlan is the optional start of a build. It returns the beginning of the
+// lead's next prompt.
+func (e *Engine) checkedPlan(ctx context.Context, s Settings, lead, partner, request string) (string, error) {
+	leadName, partnerName := displayName(lead), displayName(partner)
+	plan, err := e.turn(ctx, s, lead, "Plan", intro(lead)+"You lead this task."+request+
+		"Look at the project and write a short plan, at most 15 lines. Do not change any files yet.", false)
+	if err != nil {
+		return "", err
+	}
+	critique, err := e.turn(ctx, s, partner, "Check the plan", intro(partner)+leadName+" leads this task and you review it."+request+
+		"Here is the plan:"+quote(leadName+"'s plan", plan.Text)+
+		"Look at the project and say what is wrong, risky or missing in the plan. If it is good, say so in one line. Do not change any files.", false)
+	if err != nil {
+		return "", err
+	}
+	return partnerName + " reviewed your plan:" + quote(partnerName+"'s review", critique.Text) +
+		"Now do the work in the project folder, taking on the points you agree with. ", nil
 }
 
 func (e *Engine) discuss(ctx context.Context, s Settings, task string) (string, error) {

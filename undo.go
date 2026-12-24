@@ -608,7 +608,8 @@ type recorder struct {
 	c     Checkpoint
 	begun bool
 	saved bool
-	off   bool // this build cannot be undone
+	off   bool            // this build cannot be undone
+	mine  func() []string // files the user added while a step was going on
 }
 
 // before runs ahead of a step that may change files.
@@ -650,6 +651,11 @@ func (r *recorder) after(ctx context.Context) error {
 	defer root.Close()
 	if r.c.After, err = scan(ctx, root, skip, r.store.blobs(r.c.Dir)); err != nil {
 		return r.fail(err)
+	}
+	if r.mine != nil {
+		for _, p := range r.mine() {
+			r.c.User[fold(p)] = true
+		}
 	}
 	if !r.saved && len(differing(r.c.Before, r.c.After)) == 0 {
 		return nil // keep the build before this one

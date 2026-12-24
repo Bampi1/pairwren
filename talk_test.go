@@ -56,14 +56,14 @@ func TestQuestionToUser(t *testing.T) {
 	e := newEngine(f.run)
 	flashed := false
 	e.attention = func() { flashed = true }
-	if err := e.Start(defaultSettings(), "x"); err != nil {
+	if err := e.Start(planned(), "x", Attached{}); err != nil {
 		t.Fatal(err)
 	}
 	ask := waitFor(t, e, "ask")
 	if ask.Agent != Claude || ask.To != "user" || !slices.Equal(ask.Options, []string{"Red", "Blue"}) {
 		t.Fatalf("%+v", ask)
 	}
-	if err := e.Say("Blue"); err != nil {
+	if err := e.Say("Blue", Attached{}); err != nil {
 		t.Fatal(err)
 	}
 	if end := finish(t, e); !end.OK || !flashed {
@@ -75,14 +75,14 @@ func TestQuestionToUser(t *testing.T) {
 	if !strings.Contains(f.turns[2].Prompt, "The user answered: Blue") {
 		t.Error("the partner was not told the answer")
 	}
-	if e.Say("late") == nil {
+	if e.Say("late", Attached{}) == nil {
 		t.Error("a message after the run was accepted")
 	}
 }
 
 func TestQuestionToPartnerKeepsWriteAccess(t *testing.T) {
 	f := &fake{replies: []string{"plan", "fine", "ASK PARTNER: Tabs or spaces?", "Tabs", "built", "VERDICT: APPROVED"}}
-	runToEnd(t, newEngine(f.run), defaultSettings())
+	runToEnd(t, newEngine(f.run), planned())
 	if len(f.turns) != 6 {
 		t.Fatalf("%d turns", len(f.turns))
 	}
@@ -103,7 +103,7 @@ func TestQuestionsAreLimited(t *testing.T) {
 		}
 		return Result{Text: "VERDICT: APPROVED"}, nil
 	})
-	if end := runToEnd(t, e, defaultSettings()); !end.OK {
+	if end := runToEnd(t, e, planned()); !end.OK {
 		t.Fatal(end)
 	}
 	if want := 2 * (maxQuestions + 2); n != want { // the plan and the build
@@ -113,7 +113,7 @@ func TestQuestionsAreLimited(t *testing.T) {
 
 func TestStopWhileWaitingForAnswer(t *testing.T) {
 	e := newEngine((&fake{replies: []string{"ASK USER: Which?"}}).run)
-	if err := e.Start(defaultSettings(), "x"); err != nil {
+	if err := e.Start(planned(), "x", Attached{}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, e, "ask")
@@ -132,13 +132,13 @@ func TestMessageDuringRunReachesBoth(t *testing.T) {
 	f := &fake{replies: []string{"plan", "fine", "built", "VERDICT: APPROVED", "made it blue", "VERDICT: APPROVED"}}
 	e = newEngine(func(ctx context.Context, turn Turn, sink Sink) (Result, error) {
 		if len(f.turns) == 3 {
-			if err := e.Say("make it blue"); err != nil {
+			if err := e.Say("make it blue", Attached{}); err != nil {
 				t.Error(err)
 			}
 		}
 		return f.run(ctx, turn, sink)
 	})
-	s := defaultSettings()
+	s := planned()
 	s.Rounds = 1
 	end := runToEnd(t, e, s)
 	if len(f.turns) != 6 || end.Text != "ChatGPT approved Claude's work." {

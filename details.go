@@ -31,6 +31,7 @@ type Model struct {
 type Details struct {
 	Plan   string  `json:"plan"`
 	Models []Model `json:"models"`
+	Limit  *Limit  `json:"limit,omitempty"`
 }
 
 func knownEfforts(reported []string) []string {
@@ -53,10 +54,15 @@ func agentDetails(ctx context.Context, agent, path string) (Details, error) {
 // exchange starts a tool, sends it some lines, and reads JSON lines until each
 // returns true. No prompt is sent, so this uses none of the account's usage.
 func exchange(ctx context.Context, path string, args, send []string, each func([]byte) bool) error {
+	return exchangeEnv(ctx, path, args, nil, send, each)
+}
+
+func exchangeEnv(ctx context.Context, path string, args, env, send []string, each func([]byte) bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Dir = os.TempDir() // away from any project's own settings
+	cmd.Env = env          // nil means unchanged
 	prepare(cmd)
 	cmd.Cancel = func() error { return killTree(cmd) }
 	cmd.WaitDelay = 2 * time.Second
