@@ -38,14 +38,15 @@ type pictures struct {
 }
 
 func newPictures() (*pictures, error) {
-	// Left over from times when Tandem or the PC stopped suddenly.
-	old, _ := filepath.Glob(filepath.Join(os.TempDir(), "tandem-pictures-*"))
-	for _, d := range old {
+	// Left over from times when Pairwren or the PC stopped suddenly.
+	old, _ := filepath.Glob(filepath.Join(os.TempDir(), "pairwren-pictures-*"))
+	older, _ := filepath.Glob(filepath.Join(os.TempDir(), "tandem-pictures-*")) // the old name
+	for _, d := range append(old, older...) {
 		if info, err := os.Lstat(d); err == nil && info.IsDir() && time.Since(info.ModTime()) > 7*24*time.Hour {
 			os.RemoveAll(d)
 		}
 	}
-	dir, err := os.MkdirTemp("", "tandem-pictures-")
+	dir, err := os.MkdirTemp("", "pairwren-pictures-")
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +207,7 @@ func findBrowser() string {
 		}
 		return ""
 	}
-	for _, name := range []string{os.Getenv("TANDEM_CHROMIUM"), "chromium", "google-chrome"} {
+	for _, name := range []string{os.Getenv("PAIRWREN_CHROMIUM"), "chromium", "google-chrome"} {
 		if p, err := exec.LookPath(name); err == nil {
 			return p
 		}
@@ -232,7 +233,7 @@ func photograph(ctx context.Context, file string) ([]byte, error) {
 	if browser == "" {
 		return nil, errors.New("Microsoft Edge was not found")
 	}
-	tmp, err := os.MkdirTemp("", "tandem-page-")
+	tmp, err := os.MkdirTemp("", "pairwren-page-")
 	if err != nil {
 		return nil, err
 	}

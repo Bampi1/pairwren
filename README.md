@@ -1,22 +1,23 @@
-# Tandem
+# Pairwren
 
 A Windows app that puts Claude and ChatGPT on the same project. One leads, the
-other checks its work, and you watch the exchange in one window.
+other checks its work, and you watch the exchange in one window. It was called
+Tandem up to version 0.2.1.
 
-Tandem runs the official command-line agents on your PC: Claude Code for Claude
+Pairwren runs the official command-line agents on your PC: Claude Code for Claude
 and Codex for ChatGPT. It uses the accounts you sign in to there. It has no
 server of its own and never sees your passwords or keys.
 
 ## Use it
 
-1. Open `Tandem.exe`. It is not code-signed, so Windows may show a SmartScreen warning.
+1. Open `Pairwren.exe`. It is not code-signed, so Windows may show a SmartScreen warning.
 2. Follow the steps on the first screen to install and sign in to both agents.
    These are Claude Code and Codex, which are separate from the Claude and
    ChatGPT desktop apps.
 3. Choose a project folder, describe the task and press Enter.
 
 You need an account for each service that includes its coding agent, or API
-billing. Both count Tandem's work towards your normal usage limits.
+billing. Both count Pairwren's work towards your normal usage limits.
 
 ## Modes
 
@@ -48,7 +49,7 @@ account in the meantime.
 
 **They can ask you.** The run waits while a question is open. Pick a suggested
 answer, type your own, or choose **You decide**. The taskbar button lights up if
-Tandem is in the background.
+Pairwren is in the background.
 
 **They can ask each other** in the middle of a step. An agent can stop for at most
 three questions per step.
@@ -59,7 +60,7 @@ the start of its next step.
 ## Files and pictures
 
 **Send files** with the paper clip, by pasting, or by dropping them on the window, up
-to ten per message and 50 MB each. Tandem copies them to `attachments` in the project
+to ten per message and 50 MB each. Pairwren copies them to `attachments` in the project
 folder, so both agents can open them and the project can use them. Word, Excel and
 PowerPoint files also get a `.txt` with their text. What an agent can make of other
 kinds, such as music or video, depends on the agent.
@@ -68,7 +69,7 @@ kinds, such as music or video, depends on the agent.
 are not copied to the project.
 
 **They can show you pictures** of their work: an image in the project, or a picture of
-an HTML page. Tandem takes that one with Microsoft Edge, without internet access, so
+an HTML page. Pairwren takes that one with Microsoft Edge, without internet access, so
 anything the page loads from the web is missing.
 
 ## Models and effort
@@ -84,7 +85,7 @@ so they show what your account can use. **Default** leaves the choice to the too
 | Claude | Read files only | Edit files in the folder. Commands need **Let Claude run commands** in **Settings**, and then run unsandboxed |
 | ChatGPT | Codex's read-only sandbox | Codex's workspace-write sandbox |
 
-If you have not chosen a Windows sandbox in Codex's `config.toml`, Tandem asks for
+If you have not chosen a Windows sandbox in Codex's `config.toml`, Pairwren asks for
 `unelevated`, which needs no administrator rights but isolates less than
 `elevated`. Your own Claude Code and Codex settings still apply.
 
@@ -103,10 +104,10 @@ list first, and you can reverse it with **Redo**.
   did elsewhere on your PC.
 - An edit you make to a file while an agent is working on it counts as part of the
   build.
-- There is no undo for folders over 1 GB or 20,000 files. Tandem tells you when a
+- There is no undo for folders over 1 GB or 20,000 files. Pairwren tells you when a
   build starts without it.
 
-Copies of the changed files stay in `%LOCALAPPDATA%\Tandem\undo` for your last five
+Copies of the changed files stay in `%LOCALAPPDATA%\Pairwren\undo` for your last five
 projects. For anything important, still use Git or keep a backup.
 
 ## Build from source
@@ -125,6 +126,7 @@ Install Go, then run `./build.sh` (in Git Bash on Windows). Run the tests with
 | `undo.go` | Undo and redo |
 | `server.go` | The local link between the window and the engine |
 | `ui/index.html` | The interface |
+| `oldname.go` | Taking settings and undo along from the old name |
 | `platform_windows.go` | Window, folder picker, terminal |
 
 MIT licensed. Not affiliated with Anthropic or OpenAI.

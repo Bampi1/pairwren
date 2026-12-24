@@ -38,7 +38,7 @@ func defaultSettings() Settings {
 // The first character may not be "-", so a model name can never act as a flag.
 var modelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,99}$`)
 
-// efforts are the levels Tandem offers when a model reports them. Codex also has
+// efforts are the levels Pairwren offers when a model reports them. Codex also has
 // "persistent", which keeps working by itself and does not suit taking turns.
 var efforts = []string{"minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
 
@@ -84,7 +84,7 @@ type Event struct {
 	Pictures []string `json:"pictures,omitempty"` // ids
 	Files    []string `json:"files,omitempty"`    // paths in the project
 	Limit    *Limit   `json:"limit,omitempty"`
-	Pause    bool     `json:"pause,omitempty"` // for "ask": Tandem asks, because of the limit
+	Pause    bool     `json:"pause,omitempty"` // for "ask": Pairwren asks, because of the limit
 	Undo     bool     `json:"undo,omitempty"`  // for "runEnd": this build can be undone
 }
 
@@ -161,7 +161,7 @@ func (e *Engine) subscribe() (chan struct{}, func()) {
 
 var (
 	errBusy    = errors.New("a run is already in progress")
-	errNoStore = errors.New("You cannot add pictures or files, because Tandem could not make a folder for them.")
+	errNoStore = errors.New("You cannot add pictures or files, because Pairwren could not make a folder for them.")
 	errPaused  = errors.New("Stopped at the usage pause. The work so far is in the folder. Send a message to go on.")
 )
 
@@ -366,7 +366,7 @@ func (e *Engine) exclusive(f func() error) error {
 	e.mu.Lock()
 	if e.undo == nil {
 		e.mu.Unlock()
-		return errors.New("Undo is not available, because Tandem has no folder to keep copies in.")
+		return errors.New("Undo is not available, because Pairwren has no folder to keep copies in.")
 	}
 	if e.cancel != nil || e.undoing {
 		e.mu.Unlock()
@@ -545,7 +545,7 @@ func (e *Engine) recordUndo(ctx context.Context, f func(*recorder, context.Conte
 	if err == nil {
 		return
 	}
-	why := "Tandem could not save a copy of the folder (" + err.Error() + ")."
+	why := "Pairwren could not save a copy of the folder (" + err.Error() + ")."
 	if errors.Is(err, errTooBig) {
 		why = "the folder is over 1 GB or 20,000 files."
 	}
@@ -698,7 +698,7 @@ func (e *Engine) workflow(ctx context.Context, s Settings, task string) (string,
 
 func intro(self string) string {
 	return fmt.Sprintf("You are %s, working with %s, another AI model, on the project in the current folder. "+
-		"A program called Tandem passes messages between you. Judge your partner's points on their merits: "+
+		"A program called Pairwren passes messages between you. Judge your partner's points on their merits: "+
 		"agree when they are right and say why when they are not. Keep messages short and specific. "+
 		"Both of you work within the user's usage limits, so do only what the request needs: open only the files that matter, "+
 		"do not read or check the same thing twice, and do not add extras nobody asked for. "+
@@ -712,7 +712,7 @@ func intro(self string) string {
 		"The user may also send messages while you work. Follow them, as they come from the person you both work for.\n\n"+
 		"You can show the user pictures of the work when seeing it helps more than words, such as a finished page or a choice between designs. "+
 		"Put either of these on a line of its own, with a path inside the project folder:\n"+
-		"SHOW PAGE: index.html (Tandem opens this HTML page in a browser without internet access and shows the user a picture of it)\n"+
+		"SHOW PAGE: index.html (Pairwren opens this HTML page in a browser without internet access and shows the user a picture of it)\n"+
 		"SHOW PICTURE: images/logo.png (an existing PNG, JPEG, GIF, WebP or SVG file)\n"+
 		"When you build or change something with an HTML page, show the page when you are done.\n\n",
 		displayName(self), displayName(other(self)), displayName(other(self)))

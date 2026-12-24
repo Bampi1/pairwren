@@ -426,7 +426,7 @@ func change(root *os.Root, store *blobs, ch Change) error {
 		}
 		mode = info.Mode().Perm()
 		// Written beside the file and then swapped in, so it is never half written.
-		target = filepath.Join(filepath.Dir(name), ".tandem-"+rand.Text()+".tmp")
+		target = filepath.Join(filepath.Dir(name), ".pairwren-"+rand.Text()+".tmp")
 	} else if err := root.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 		return err
 	}
@@ -596,7 +596,7 @@ func (u *undoStore) undo(ctx context.Context, dir, id string) (Plan, error) {
 	}
 	c.Undone = !c.Undone
 	if err := u.save(c); err != nil {
-		return pl, fmt.Errorf("The files were changed as listed, but Tandem could not write that down, so this cannot be reversed: %w", err)
+		return pl, fmt.Errorf("The files were changed as listed, but Pairwren could not write that down, so this cannot be reversed: %w", err)
 	}
 	return pl, nil
 }

@@ -10,7 +10,7 @@ import (
 	"syscall"
 )
 
-// Tandem ships for Windows. On other systems it runs in the browser, which is
+// Pairwren ships for Windows. On other systems it runs in the browser, which is
 // enough for development and tests.
 
 func prepare(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
@@ -18,7 +18,7 @@ func prepare(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: tr
 func killTree(cmd *exec.Cmd) error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 
 func shellOpen(string, string) error {
-	return errors.New("Tandem can open a terminal on Windows only. No terminal was opened.")
+	return errors.New("Pairwren can open a terminal on Windows only. No terminal was opened.")
 }
 
 func pickFolder(string) (string, error) {

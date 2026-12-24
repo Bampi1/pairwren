@@ -212,10 +212,10 @@ func TestEngineUndo(t *testing.T) {
 	same(t, "undo after stop", read(t, dir), map[string]string{"a": "1"})
 }
 
-// Uses a real browser. Run with TANDEM_REAL_PAGE=1.
+// Uses a real browser. Run with PAIRWREN_REAL_PAGE=1.
 func TestRealPage(t *testing.T) {
-	if os.Getenv("TANDEM_REAL_PAGE") == "" {
-		t.Skip("set TANDEM_REAL_PAGE to run")
+	if os.Getenv("PAIRWREN_REAL_PAGE") == "" {
+		t.Skip("set PAIRWREN_REAL_PAGE to run")
 	}
 	hits := make(chan string, 100)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits <- r.URL.Path }))

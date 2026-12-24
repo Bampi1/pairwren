@@ -130,7 +130,7 @@ func buildArgs(t Turn, windowsSandbox bool) []string {
 			args = append(args, "--strict-mcp-config", "--disable-slash-commands")
 		}
 		if t.Extras && t.Write {
-			// Questions go through Tandem, which can show them. See intro.
+			// Questions go through Pairwren, which can show them. See intro.
 			args = append(args, "--disallowedTools=AskUserQuestion")
 		} else {
 			args = append(args, "--tools="+tools)

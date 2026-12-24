@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <meta name="color-scheme" content="light dark">
-<title>Tandem</title>
+<title>Pairwren</title>
 <style>
 :root{color-scheme:light dark;
  --bg:light-dark(#fff,#17181b);--side:light-dark(#f4f4f6,#1e2024);--raise:light-dark(#fff,#24262b);--hover:light-dark(#e9e9ed,#2c2f35);
@@ -59,10 +59,10 @@ main{display:flex;flex-direction:column;min-height:0}
 #empty li.done>span{color:var(--dim)}
 #empty li>button.idea{flex:1;padding:12px 8px;border-radius:0}
 .tick{color:var(--codex)}
-.rings{width:132px;height:84px;position:relative}
-.rings i{position:absolute;top:0;width:84px;height:84px;border-radius:50%;border:15px solid var(--c);transition:left .45s cubic-bezier(.3,.8,.3,1)}
-.rings i.lead{left:0}.rings i.other{left:48px}
-.rings i:last-child{clip-path:inset(0 0 50% 0)}
+/* The two wrens are the logo. The one that leads is the larger one. */
+.wrens{display:flex;align-items:flex-end;gap:4px;height:92px}
+.wrens svg{width:100px;height:92px;transform-origin:50% 94%;transition:scale .35s cubic-bezier(.3,.8,.3,1)}
+.wrens .codex{transform:scaleX(-1)}.wrens .other{scale:.72}
 .user{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
 .user .text{background:var(--side);border-radius:16px 16px 4px 16px;padding:10px 15px;white-space:pre-wrap;overflow-wrap:anywhere;max-width:85%}
 .user small{color:var(--dim);font-size:12.5px}
@@ -181,8 +181,10 @@ dialog input[type=text]{width:100%;background:var(--bg);border:1px solid var(--l
 @media(prefers-reduced-motion:reduce){*,*::after{transition:none!important}.busy .ring{animation-duration:3s}}
 </style>
 
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="wren" viewBox="0 0 100 92"><path d="M25 57 11 21" stroke="var(--c)" stroke-width="13" stroke-linecap="round"/><path fill="var(--c)" d="M18 50C20 74 34 87 52 87c20 0 33-15 33-36 0-4 0-8-.6-12L97 33.500 82.500 29C79 20 72 15 63.500 15 52 15 45.500 23 42 32c-3 8-9 14-24 18Z"/><path d="M33 57c5 11 20 13 29-1-9-7-19-7-29 1Z" fill="#0003"/><circle cx="67.500" cy="32.500" r="4.200" fill="var(--bg)"/></symbol></svg>
+
 <aside>
-  <div class="brand"><svg width="26" height="17" viewBox="0 0 26 17" fill="none" stroke-width="3.2" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6.6" stroke="var(--claude)"/><circle cx="17.5" cy="8.5" r="6.6" stroke="var(--codex)"/><path d="M8.5 1.9a6.6 6.6 0 0 1 6.6 6.6" stroke="var(--claude)"/></svg>Tandem</div>
+  <div class="brand"><svg width="38" height="18" viewBox="0 0 200 92" aria-hidden="true"><use href="#wren" width="100" height="92" class="claude"/><use href="#wren" width="100" height="92" class="codex" transform="matrix(-1 0 0 1 200 0)"/></svg>Pairwren</div>
   <button class="wide line" id="reset"><svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>New conversation</button>
   <section><div class="titled"><h2>Project folder</h2></div>
     <button class="wide folder" id="pick"><svg width="18" height="16" viewBox="0 0 18 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M1.5 13V3a1 1 0 0 1 1-1h4l2 2.2h7a1 1 0 0 1 1 1V13a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1Z"/></svg><span><b id="folderName"></b><small id="folderPath"></small></span></button>
@@ -224,7 +226,7 @@ dialog input[type=text]{width:100%;background:var(--bg);border:1px solid var(--l
   <div class="field switch"><div><label for="extras">Use my connectors and plugins</label><p>Such as ElevenLabs, Artlist or Codex's Sound plugin. They can use many times more of your limits, and some cost credits. Turn this on only for jobs that need them.</p></div><input type="checkbox" role="switch" id="extras"></div>
   <div class="field switch"><div><label for="pause">Ask me before using more</label><p>Pauses between steps once a run has used this much of a 5-hour limit.</p></div><select id="pause" class="line"><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="50">50%</option><option value="0">Never</option></select></div>
   <div class="field"><label for="dir">Folder path</label><p style="margin-bottom:8px">Type a path here if you do not want to browse for it.</p><input type="text" id="dir" spellcheck="false"></div>
-  <div class="bar"><span class="plan" style="flex:1">Tandem {{version}}</span><button class="solid" id="settingsDone">Done</button></div>
+  <div class="bar"><span class="plan" style="flex:1">Pairwren {{version}}</span><button class="solid" id="settingsDone">Done</button></div>
 </dialog>
 
 <dialog id="viewer" aria-label="Picture"><img alt=""></dialog>
@@ -361,16 +363,16 @@ const ideas={build:['Make a tic-tac-toe game in one HTML file','Find a bug in th
   discuss:['What should we improve in this project first?','Is this project easy for a newcomer to understand?','What could go wrong when people use this?']};
 function empty(){
   const o=otherOf(S.lead),box=$('empty')||el('div');box.id='empty';
-  let art=box.querySelector('.rings');
-  if(!art){art=el('div','rings',el('i','claude'),el('i','codex'),el('i','claude'));art.setAttribute('aria-hidden','true')}
-  for(const i of art.children)i.className=(i.classList.contains('claude')?'claude':'codex')+(i.classList.contains(S.lead)?' lead':' other');
+  let art=box.querySelector('.wrens');
+  if(!art){art=el('div','wrens');art.setAttribute('aria-hidden','true');art.innerHTML='<svg class="claude"><use href="#wren"/></svg><svg class="codex"><use href="#wren"/></svg>'}
+  for(const i of art.children)i.classList.toggle('other',!i.classList.contains(S.lead));
   const todo=[...['claude','codex'].map(a=>({done:accounts[a]?.state==='ready',text:accounts[a]?.state==='missing'?`Install ${toolNames[a]} for ${names[a]}`:`Sign in to ${names[a]}`,label:accounts[a]?.state==='missing'?'Install':'Sign in',go:()=>attempt(()=>openSetup(a,accounts[a].state==='missing'?'install':'login'))})),
     {done:!!S.dir,text:'Choose a project folder',label:'Browse',go:pick}];
   const ready=!accounts.claude||todo.every(t=>t.done),list=el('ul');
   if(ready)for(const t of ideas[S.mode]){const b=el('button','idea',t);b.onclick=()=>{$('task').value=t;grow();$('task').focus()};list.append(el('li','',b))}
   else for(const t of todo){const b=el('button','line small',t.label);b.onclick=t.go;const mark=tick();mark.classList.add('tick');list.append(el('li',t.done?'done':'',el('span','',t.text),t.done?mark:b))}
   box.replaceChildren(art,el('h1','',!ready?'Get set up':S.mode==='build'?'What should they build?':'What should they discuss?'),
-    el('p','',!ready?'Tandem works through your own Claude and ChatGPT accounts.':S.mode==='build'?'They can ask you questions along the way. You can undo the last build.':'They can ask you questions along the way, and you can join in at any time.'),list);
+    el('p','',!ready?'Pairwren works through your own Claude and ChatGPT accounts.':S.mode==='build'?'They can ask you questions along the way. You can undo the last build.':'They can ask you questions along the way, and you can join in at any time.'),list);
   if(!box.isConnected)log.replaceChildren(box);
 }
 const doing=t=>({Plan:'planning','Check the plan':'checking the plan',Build:'building',Fix:'fixing things',Continue:'carrying on',Answer:'answering'}[t]||(t.startsWith('Review')?'reviewing':'writing'));
@@ -389,12 +391,13 @@ function picture(id,alt){const i=el('img');i.src=src(id);i.alt=alt;const b=el('b
   i.onload=stick;
   b.onclick=()=>{const v=$('viewer');v.firstChild.src=i.src;v.firstChild.alt=alt;v.showModal()};return b}
 const fileChip=path=>{const t=document.createElement('template');t.innerHTML='<svg width="14" height="17" viewBox="0 0 14 17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 1.5h-6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-9l-4-4Zm0 0v4h4"/></svg>';const n=el('div','file',t.content.firstChild,el('b','',path.split('/').pop()));n.title=path;return n};
-// Tandem adds a .txt next to an Office file. It is not something the user sent.
+// Pairwren adds a .txt next to an Office file. It is not something the user sent.
 const sent=e=>(e.files||[]).filter((f,i,all)=>!(/\.(docx|docm|pptx|pptm|xlsx|xlsm)( \(\d+\))?\.txt$/i.test(f)&&i&&/\.(docx|docm|pptx|pptm|xlsx|xlsm)$/i.test(all[i-1])));
 const bubble=(e,note)=>el('div','user',e.pictures||e.files?el('div','pics',...(e.pictures||[]).map(p=>picture(p,'Your picture')),...sent(e).map(fileChip)):null,e.text?el('div','text',e.text):null,note?el('small','',note):null);
 // The view follows new messages until the user scrolls up.
 let nearEnd=true,lastTop=0;
-function stick(){if(nearEnd)log.scrollTop=log.scrollHeight}
+function track(){const top=log.scrollTop,up=top<lastTop-2;lastTop=top;nearEnd=log.scrollHeight-top-log.clientHeight<90||nearEnd&&!up}
+function stick(){track();if(nearEnd){log.scrollTop=log.scrollHeight;lastTop=log.scrollTop}}
 function show(e){
   if(e.type==='limit'){if(accounts[e.agent])accounts[e.agent].limit=e.limit;paintAccounts();return}
   if(e.type==='clear'){step=ask=waiting=null;log.replaceChildren();empty();setRunning(false);status();return}
@@ -425,7 +428,7 @@ function show(e){
   status();
   stick();if(!nearEnd)$('jump').hidden=false;
 }
-log.onscroll=()=>{const up=log.scrollTop<lastTop-2;lastTop=log.scrollTop;nearEnd=log.scrollHeight-log.scrollTop-log.clientHeight<90||nearEnd&&!up;if(nearEnd)$('jump').hidden=true};
+log.onscroll=()=>{track();if(nearEnd)$('jump').hidden=true};
 $('jump').onclick=()=>{nearEnd=true;stick()};
 
 // ---- Undo. The app works out the list, and does only what the list says. ----
@@ -512,7 +515,7 @@ async function openSetup(agent,action){
   const tool=toolNames[agent],install=action==='install';
   const {command}=await api('setup',{agent,action});
   $('setupTitle').textContent=(install?'Install ':'Sign in to ')+tool;
-  $('setupWhy').textContent=install?`Tandem works through ${tool}, a separate tool from the ${names[agent]} app. This is the official installer${agent==='codex'?', with one line changed so it also works on PCs where it stops with an OSArchitecture error':''}.`:`This signs ${tool} in to your ${names[agent]} account.`;
+  $('setupWhy').textContent=install?`Pairwren works through ${tool}, a separate tool from the ${names[agent]} app. This is the official installer${agent==='codex'?', with one line changed so it also works on PCs where it stops with an OSArchitecture error':''}.`:`This signs ${tool} in to your ${names[agent]} account.`;
   $('setupSteps').replaceChildren(...(install
     ?['Copy the command below.','Open PowerShell. It may open behind this window.','Right-click in PowerShell to paste, then press Enter and wait for it to finish. It can look frozen for a few minutes while it downloads.'+(agent==='codex'?' If it asks to start Codex now, type n.':'')]
     :['Open the sign-in. A black window opens, then your browser. Keep the black window open until you are done.','Approve it once in the browser, and wait for the page to say it worked.','If nothing opens, copy the command below, paste it into PowerShell and press Enter.']).map(t=>el('li','',t)));

@@ -150,7 +150,7 @@ func claudePlan(s string) string {
 func codexDetails(ctx context.Context, path string) (Details, error) {
 	var c codexReplies
 	err := exchange(ctx, path, []string{"app-server"}, []string{
-		`{"id":1,"method":"initialize","params":{"clientInfo":{"name":"tandem","title":"Tandem","version":"` + version + `"}}}`,
+		`{"id":1,"method":"initialize","params":{"clientInfo":{"name":"pairwren","title":"Pairwren","version":"` + version + `"}}}`,
 		`{"method":"initialized"}`,
 		`{"id":2,"method":"account/read","params":{}}`,
 		`{"id":3,"method":"model/list","params":{"limit":100}}`,

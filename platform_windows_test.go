@@ -14,8 +14,8 @@ import (
 
 // These change the machine, so they run only in the build workflow.
 func realInstall(t *testing.T) {
-	if os.Getenv("TANDEM_REAL_INSTALL") == "" {
-		t.Skip("set TANDEM_REAL_INSTALL to run")
+	if os.Getenv("PAIRWREN_REAL_INSTALL") == "" {
+		t.Skip("set PAIRWREN_REAL_INSTALL to run")
 	}
 }
 

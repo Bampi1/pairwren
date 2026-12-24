@@ -124,7 +124,7 @@ func (u *uploads) place(dir string, ids []string, claim func(string)) ([]string,
 		}
 		path, err := placeOne(root, names[i], data, claim)
 		if err != nil {
-			return nil, fmt.Errorf("Tandem could not put %s in the project's attachments folder (%w).", names[i], err)
+			return nil, fmt.Errorf("Pairwren could not put %s in the project's attachments folder (%w).", names[i], err)
 		}
 		out = append(out, path)
 		// The agents cannot open Office files, so they get the text next to it.

@@ -32,7 +32,7 @@ func readLimit(ctx context.Context, agent string) *Limit {
 		return l
 	}
 	exchange(ctx, path, []string{"app-server"}, []string{
-		`{"id":1,"method":"initialize","params":{"clientInfo":{"name":"tandem","title":"Tandem","version":"` + version + `"}}}`,
+		`{"id":1,"method":"initialize","params":{"clientInfo":{"name":"pairwren","title":"Pairwren","version":"` + version + `"}}}`,
 		`{"method":"initialized"}`,
 		`{"id":2,"method":"account/rateLimits/read"}`,
 	}, func(line []byte) (done bool) { l, done = codexLimit(line); return done })

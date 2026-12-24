@@ -1,4 +1,4 @@
-module tandem
+module pairwren
 
 go 1.27.5
 

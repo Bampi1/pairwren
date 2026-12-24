@@ -1,4 +1,4 @@
-// Tandem lets Claude and ChatGPT work on the same project together.
+// Pairwren lets Claude and ChatGPT work on the same project together.
 package main
 
 import (
@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const version = "0.2.1"
+const version = "0.2.2"
 
 func main() {
 	cfg, err := os.UserConfigDir()
@@ -24,10 +24,12 @@ func main() {
 		engine.pictures = pics
 		defer pics.close()
 	}
-	if cache, err := os.UserCacheDir(); err == nil { // LOCALAPPDATA, which does not sync
-		engine.undo = &undoStore{filepath.Join(cache, "Tandem", "undo")}
+	cache, err := os.UserCacheDir() // LOCALAPPDATA, which does not sync
+	if err == nil {
+		bringOver(cfg, cache)
+		engine.undo = &undoStore{filepath.Join(cache, "Pairwren", "undo")}
 	}
-	srv := newServer(engine, filepath.Join(cfg, "Tandem", "settings.json"))
+	srv := newServer(engine, filepath.Join(cfg, "Pairwren", "settings.json"))
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		log.Fatal(err)
@@ -36,7 +38,7 @@ func main() {
 	// The token sits after "#", which browsers never send over the network.
 	url := "http://" + ln.Addr().String() + "/#" + srv.token
 
-	if os.Getenv("TANDEM_BROWSER") != "" || !openWindow(url) {
+	if os.Getenv("PAIRWREN_BROWSER") != "" || !openWindow(url) {
 		openBrowser(url)
 		waitForBrowser(srv)
 	}

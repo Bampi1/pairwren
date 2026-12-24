@@ -69,8 +69,8 @@ func openWindow(url string) bool {
 	runtime.LockOSThread() // a window belongs to the thread that made it
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		AutoFocus:     true,
-		DataPath:      filepath.Join(os.Getenv("LOCALAPPDATA"), "Tandem"),
-		WindowOptions: webview2.WindowOptions{Title: "Tandem", Width: 1180, Height: 800, IconId: 1, Center: true},
+		DataPath:      filepath.Join(os.Getenv("LOCALAPPDATA"), "Pairwren"),
+		WindowOptions: webview2.WindowOptions{Title: "Pairwren", Width: 1180, Height: 800, IconId: 1, Center: true},
 	})
 	if w == nil {
 		return false

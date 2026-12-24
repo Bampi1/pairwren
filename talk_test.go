@@ -187,10 +187,10 @@ func TestParseCodexDetails(t *testing.T) {
 	}
 }
 
-// Asks the real tools. Run with TANDEM_REAL_DETAILS=1 where they are installed.
+// Asks the real tools. Run with PAIRWREN_REAL_DETAILS=1 where they are installed.
 func TestRealDetails(t *testing.T) {
-	if os.Getenv("TANDEM_REAL_DETAILS") == "" {
-		t.Skip("set TANDEM_REAL_DETAILS to run")
+	if os.Getenv("PAIRWREN_REAL_DETAILS") == "" {
+		t.Skip("set PAIRWREN_REAL_DETAILS to run")
 	}
 	for _, agent := range []string{Claude, Codex} {
 		path, err := findAgent(agent)
