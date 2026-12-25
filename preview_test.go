@@ -329,7 +329,7 @@ func TestRealBrowserStaysHome(t *testing.T) {
 				}
 			}))
 			defer srv.Close()
-			ctx, cancel := context.WithTimeout(bg, 30*time.Second)
+			ctx, cancel := context.WithTimeout(bg, 90*time.Second) // the ways out take their time to fail
 			defer cancel()
 			tmp := t.TempDir()
 			out, profile := filepath.Join(tmp, "page.png"), filepath.Join(tmp, "profile")
