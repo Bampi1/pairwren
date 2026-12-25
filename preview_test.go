@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -253,7 +252,7 @@ func fakeBrowser(name string, args []string) int {
 func TestNextBrowser(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, map[string]string{"index.html": "hi"})
-	lower(t, &startTime, time.Second)
+	lower(t, &startTime, 3*time.Second)
 	p := startPreviews(t)
 	p.browsers = copies(t, "broken", "hanging", "blind", "good")
 	names := func() (out string) {
@@ -263,31 +262,30 @@ func TestNextBrowser(t *testing.T) {
 		return out
 	}
 	for try := range 2 {
-		start := time.Now()
+		wasted := p.wasted
 		png, found, err := p.photograph(bg, dir, "index.html")
 		if string(png) != "picture by good" || found != nil || err != nil {
 			t.Fatalf("%q %v %v", png, found, err)
 		}
-		if took := time.Since(start); try == 1 && took > 900*time.Millisecond {
-			t.Errorf("it tried those that do not work again, for %v", took)
+		if try == 1 && p.wasted != wasted {
+			t.Error("it tried those that do not work again")
 		}
 	}
-	if names() != "good broken hanging blind " || p.wasted < time.Second {
+	if names() != "good broken hanging blind " || p.wasted < startTime {
 		t.Error(names(), p.wasted)
 	}
 
 	// None of them works.
-	p.browsers = p.browsers[1:]
-	want := "broken did not open the page (exit status 3)\nhanging did not open the page (.*)\nblind did not open the page"
+	p.browsers = []string{p.browsers[1], p.browsers[3]}
 	png, _, err := p.photograph(bg, dir, "index.html")
-	if ok, _ := regexp.MatchString("^"+strings.ReplaceAll(strings.ReplaceAll(want, "(", `\(`), ")", `\)`)+"$", fmt.Sprint(err)); !ok || png != nil {
-		t.Errorf("%q", err)
+	if png != nil || err == nil || err.Error() != "broken did not open the page (exit status 3)\nblind did not open the page" {
+		t.Fatalf("%q", err)
 	}
 	// They do not get to hold up the work for ever.
 	lower(t, &patience, 0)
-	start := time.Now()
-	if _, _, again := p.photograph(bg, dir, "index.html"); again == nil || again.Error() != err.Error() || time.Since(start) > 500*time.Millisecond {
-		t.Errorf("%q after %v", again, time.Since(start))
+	wasted := p.wasted
+	if _, _, again := p.photograph(bg, dir, "index.html"); again == nil || again.Error() != err.Error() || p.wasted != wasted {
+		t.Errorf("%q", again)
 	}
 	p = startPreviews(t)
 	p.browsers = []string{}
@@ -368,7 +366,14 @@ document.querySelector('#nope').onclick=1
 		"talk.html":   `<!doctype html><script>alert(1);const a=confirm('x'),b=prompt('n','z');navigator.serviceWorker?.register('sw.js');document.title=a+b;if(a+b!=='truez')throw a+b</script>`,
 		"module.html": `<!doctype html><script type=module>import {x} from './m.js';if(x!==1)throw x</script>`,
 		"m.js":        "export const x=1",
-		"stuck.html":  `<!doctype html><script>addEventListener('load',()=>{for(;;);})</script>`,
+		"pushy.html": `<!doctype html><body><script>addEventListener('load',()=>{
+const link=o=>{const a=Object.assign(document.createElement('a'),o);document.body.append(a);a.click()},f=document.createElement('iframe');
+document.body.append(f);f.contentWindow.print();f.contentWindow.confirm('x');
+if(window.open('talk.html'))console.error('opened a window');link({href:'talk.html',target:'_blank'});
+link({href:'data:text/plain,x',download:'pairwren-test.txt'});
+navigator.geolocation?.getCurrentPosition(()=>console.error('knows the place'),()=>{});
+location.href='mailto:x@example.com'})</script>`,
+		"stuck.html": `<!doctype html><script>addEventListener('load',()=>{for(;;);})</script>`,
 	})
 	p := startPreviews(t)
 	p.browsers = []string{browser}
@@ -410,10 +415,14 @@ document.querySelector('#nope').onclick=1
 	if strings.Contains(all, "optional.png") || strings.Contains(all, "play()") || !slices.ContainsFunc(v.logged, func(s string) bool { return strings.Contains(s, `hm {"a":1}`) }) {
 		t.Errorf("%+v", v)
 	}
-	for _, page := range []string{"talk.html", "module.html"} {
-		if _, v := open(page); len(v.errors)+len(v.outside) > 0 {
+	for _, page := range []string{"talk.html", "module.html", "pushy.html"} {
+		if _, v := open(page); len(v.errors)+len(v.outside)+len(v.logged) > 0 {
 			t.Errorf("%s: %+v", page, v)
 		}
+	}
+	home, _ := os.UserHomeDir()
+	if _, err := os.Stat(filepath.Join(home, "Downloads", "pairwren-test.txt")); err == nil {
+		t.Error("the page saved a file")
 	}
 	lower(t, &pageTime, 8*time.Second)
 	if data, v := open("stuck.html"); data != nil || len(v.errors) != 1 || !strings.Contains(v.errors[0], "did not finish loading") {

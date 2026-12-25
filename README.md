@@ -165,7 +165,7 @@ Install Go, then run `./build.sh` (in Git Bash on Windows). Run the tests with
 | `flow.go`, `steps.go`, `race.go` | Building and discussing, a single step of it, and races |
 | `agents.go`, `claude.go`, `codex.go` | Running each agent and reading its output |
 | `details.go`, `limits.go` | Each account's plan, models and usage |
-| `preview.go`, `look.go`, `ui/helper.js` | The preview, and checking pages in a browser |
+| `preview.go`, `look.go`, `camera_windows.go`, `ui/helper.js` | The preview, and checking pages in a browser |
 | `chats.go` | Saved conversations |
 | `diff.go`, `undo.go` | What a build changed, undo and redo |
 | `files.go`, `pictures.go` | Files and pictures to and from the agents |

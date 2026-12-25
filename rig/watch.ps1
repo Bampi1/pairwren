@@ -14,12 +14,17 @@ public class Win {
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int n);
+  [StructLayout(LayoutKind.Sequential)] public struct PT { public int x,y; }
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(PT p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  static string Who(IntPtr h) { h = GetAncestor(h, 2); uint p; GetWindowThreadProcessId(h, out p); var c = new StringBuilder(200); GetClassName(h, c, 200); string n = "?"; try { n = System.Diagnostics.Process.GetProcessById((int)p).ProcessName; } catch {} return n + " " + p + " class=" + c; }
   public static List<string> All() {
     var o = new List<string>();
+    o.Add("CLICK at 300,200 goes to " + Who(WindowFromPoint(new PT { x = 300, y = 200 }))); o.Add("FRONT is " + Who(GetForegroundWindow()));
     EnumWindows((h, l) => {
       uint p; GetWindowThreadProcessId(h, out p); string n = "?"; try { n = System.Diagnostics.Process.GetProcessById((int)p).ProcessName; } catch {}
-      if (!System.Text.RegularExpressions.Regex.IsMatch(n, "airwren|msedge|chrome|LockApp|SystemSettings|OpenWith|ApplicationFrame|PickerHost|explorer") ) return true;
-      bool v = IsWindowVisible(h); if (n == "explorer" && !v) return true;
+      bool v = IsWindowVisible(h); if (!v && !System.Text.RegularExpressions.Regex.IsMatch(n, "airwren|msedge|chrome")) return true;
       var c = new StringBuilder(200); GetClassName(h, c, 200); var t = new StringBuilder(200); GetWindowText(h, t, 200);
       R r; GetWindowRect(h, out r); int k; DwmGetWindowAttribute(h, 14, out k, 4);
       o.Add((v ? "VISIBLE " : "hidden  ") + n + " " + p + " class=" + c + " title=" + t + " at " + r.l + "," + r.t + " size " + (r.r - r.l) + "x" + (r.b - r.t) + " cloaked=" + k + " style=" + GetWindowLong(h, -16).ToString("X8") + " ex=" + GetWindowLong(h, -20).ToString("X8") + " owner=" + GetWindow(h, 4));
