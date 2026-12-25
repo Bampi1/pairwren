@@ -1,0 +1,14 @@
+// Conversations are kept, also when the app is closed.
+require('./lib')({ settings: { mode: 'build', lead: 'claude', rounds: 1 }, env: { FAKE_SPEED: '.3' } }, async h => {
+  const { p, ok, shot, text } = h, titles = () => p.locator('#chats b').allInnerTexts();
+  await h.open(); await h.folder(); ok('none yet', /will be here/.test(await text('#chats'))); await h.send('Make a snake game'); await h.done(); await p.waitForTimeout(300); const first = await p.innerText('#log');
+  await p.click('#reset'); await p.waitForSelector('#empty'); await p.click('label:has([value=discuss])'); await h.send('What should we improve?'); await h.done(); await p.waitForTimeout(300); ok('two', (await titles()).join() === 'What should we improve?,Make a snake game', await titles()); await shot('two');
+  await h.restart(); await p.waitForTimeout(500); ok('after closing the app', (await titles()).join() === 'What should we improve?,Make a snake game', await titles()); await shot('restart');
+  await p.click('#chats button:has-text("Make a snake game")'); await p.waitForFunction(() => /Make a snake game/.test(title.textContent) || /Make a snake game/.test(document.getElementById('title').textContent)); await p.waitForTimeout(400); const again = await p.innerText('#log'); ok('the same conversation', again.replace(/See changes[^\n]*|Undo\n?|Redo\n?/g, '').trim() === first.replace(/See changes[^\n]*|Undo\n?|Redo\n?/g, '').trim(), [again.length, first.length]); await shot('opened');
+  ok('pictures are kept', await p.waitForFunction(() => document.querySelector('.shown img')?.naturalWidth === 1280).then(() => true)); ok('its folder and mode', await text('#folderName') === 'proj'); ok('current one is marked', /snake/.test(await text('#chats .now')));
+  await h.send('What is this?'); await h.done(); ok('goes on', /What is this[^]*(snake grows when it eats|first minute)/.test(await p.innerText('#log')) && (await titles())[0] === 'Make a snake game', await titles());
+  ok('the tools go on with their own session', /--resume|resume/.test(h.log()), h.log().split('\n').filter(l => /^claude -/.test(l)).slice(-1));
+  await p.hover('#chats li >> nth=1'); await p.click('#chats li >> nth=1 >> .icon'); await p.waitForSelector('#deleteBox[open]'); await shot('delete'); await p.click('#deleteNo'); ok('cancel keeps it', (await titles()).length === 2); await p.hover('#chats li >> nth=1'); await p.click('#chats li >> nth=1 >> .icon'); await p.click('#deleteYes'); await p.waitForFunction(() => document.querySelectorAll('#chats li').length === 1); ok('deleted', (await titles()).join() === 'Make a snake game');
+  await p.hover('#chats li'); await p.click('#chats li .icon'); await p.click('#deleteYes'); await p.waitForSelector('#empty'); ok('deleting the open one gives an empty window', /will be here/.test(await text('#chats')));
+  await h.restart(); ok('stays deleted', /will be here/.test(await text('#chats')));
+});

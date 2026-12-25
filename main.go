@@ -1,4 +1,4 @@
-// Tandem lets Claude and ChatGPT work on the same project together.
+// Pairwren lets Claude and ChatGPT work on the same project together.
 package main
 
 import (
@@ -10,22 +10,45 @@ import (
 	"time"
 )
 
+const version = "0.3.0"
+
 func main() {
 	cfg, err := os.UserConfigDir()
 	if err != nil {
 		cfg = os.TempDir()
 	}
 	engine := newEngine(runCLI)
-	srv := newServer(engine, filepath.Join(cfg, "Tandem", "settings.json"))
+	engine.attention = flashWindow
+	engine.limit = readLimit
+	if pics, err := newPictures(); err == nil {
+		engine.pictures = pics
+		defer pics.close()
+	}
+	cache, err := os.UserCacheDir() // LOCALAPPDATA, which does not sync
+	if err == nil {
+		bringOver(cfg, cache)
+		ours := filepath.Join(cache, "Pairwren")
+		engine.undo = &undoStore{filepath.Join(ours, "undo")}
+		engine.chats = &chatStore{filepath.Join(ours, "chats")}
+		engine.races = &raceStore{dir: filepath.Join(ours, "race"), score: filepath.Join(ours, "score.json")}
+		go engine.races.tidy()
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		log.Fatal(err)
 	}
+	app := "http://" + ln.Addr().String()
+	if pages, err := net.Listen("tcp", "127.0.0.1:0"); err == nil {
+		engine.previews = newPreviews(pages, app)
+		engine.photograph = engine.previews.photograph
+		go http.Serve(pages, engine.previews)
+	}
+	srv := newServer(engine, filepath.Join(cfg, "Pairwren", "settings.json"))
 	go http.Serve(ln, srv.handler())
 	// The token sits after "#", which browsers never send over the network.
-	url := "http://" + ln.Addr().String() + "/#" + srv.token
+	url := app + "/#" + srv.token
 
-	if os.Getenv("TANDEM_BROWSER") != "" || !openWindow(url) {
+	if os.Getenv("PAIRWREN_BROWSER") != "" || !openWindow(url) {
 		openBrowser(url)
 		waitForBrowser(srv)
 	}
@@ -43,4 +66,14 @@ func waitForBrowser(s *Server) {
 			idle = 0
 		}
 	}
+}
+
+// windowSize is how wide or high the window opens: what suits it on a normal
+// screen, larger on a sharp one, and never larger than the screen has room for.
+func windowSize(wanted, least, dpi, screen uint) uint {
+	size := wanted * dpi / 96
+	if screen > 0 {
+		size = min(size, max(screen*88/100, min(least*dpi/96, screen)))
+	}
+	return size
 }

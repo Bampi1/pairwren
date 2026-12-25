@@ -2,192 +2,133 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>Tandem</title>
-<style>
-:root{color-scheme:light dark;
- --bg:light-dark(#f6f7f9,#15171b);--panel:light-dark(#fff,#1c1f24);--line:light-dark(#dcdfe5,#31353d);
- --ink:light-dark(#1b1e24,#e7e9ed);--dim:light-dark(#5b626e,#9aa1ad);
- --claude:light-dark(#b4502e,#e58a68);--codex:light-dark(#0b7a63,#4fc3a5);
- --bad:light-dark(#b3261e,#f2938c);--btn:light-dark(#22262e,#e7e9ed);--btnink:light-dark(#fff,#15171b)}
-*{box-sizing:border-box}
-body{margin:0;height:100vh;display:grid;grid-template-columns:272px 1fr;background:var(--bg);color:var(--ink);font:14px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
-button,input,select,textarea{font:inherit;color:inherit}
-button{cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:5px 11px}
-button:hover:not(:disabled){border-color:var(--dim)}
-button:disabled{opacity:.5;cursor:default}
-:focus-visible{outline:2px solid var(--codex);outline-offset:1px}
-.primary{background:var(--btn);color:var(--btnink);border-color:var(--btn)}
-aside{background:var(--panel);border-right:1px solid var(--line);padding:18px 16px;overflow:auto;display:flex;flex-direction:column;gap:18px}
-h1{font-size:18px;margin:0;font-weight:650}
-fieldset{border:0;margin:0;padding:0;min-width:0}
-legend,.label{font-weight:600;font-size:13px;padding:0;margin-bottom:6px;display:block}
-input[type=text],input[type=number],textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 9px}
-.row{display:flex;gap:6px;align-items:center}
-.row input{flex:1;min-width:0}
-.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:6px;overflow:hidden}
-.seg label{text-align:center;padding:5px;cursor:pointer}
-.seg label+label{border-left:1px solid var(--line)}
-.seg input{position:absolute;opacity:0}
-.seg label:has(:checked){background:var(--btn);color:var(--btnink)}
-.seg label:has(:focus-visible){outline:2px solid var(--codex);outline-offset:-2px}
-.hint{color:var(--dim);font-size:12.5px;margin:6px 0 0}
-.agent{display:flex;align-items:center;gap:8px;min-height:34px}
-.agent b{font-weight:600}.agent span{color:var(--dim);flex:1}
-.claude b,.claude .who{color:var(--claude)}.codex b,.codex .who{color:var(--codex)}
-details summary{cursor:pointer;font-weight:600;font-size:13px}
-details .field{margin-top:12px}
-.check{display:flex;gap:8px;align-items:flex-start}.check input{margin-top:4px}
-main{display:flex;flex-direction:column;min-width:0;height:100vh}
-#log{flex:1;overflow:auto;padding:26px 28px}
-#log>*{max-width:760px;margin:0 auto 20px}
-#empty{padding-top:14vh}
-#empty h2{font-size:22px;font-weight:650;margin:0 0 8px}
-#empty p{margin:0 0 8px;color:var(--dim);max-width:58ch}
-.user{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:11px 15px;white-space:pre-wrap;overflow-wrap:anywhere}
-/* The two agents sit on opposite sides, so you can follow the exchange at a glance. */
-.step.claude{padding-right:52px}.step.codex{padding-left:52px}
-.head{display:flex;gap:8px;align-items:baseline;margin-bottom:4px}
-.who{font-weight:650}.what{color:var(--dim)}
-.body{overflow-wrap:anywhere}
-.body p{margin:0 0 9px;white-space:pre-wrap}
-pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;overflow:auto;margin:0 0 10px}
-code,pre,.tools li{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace;font-size:12.5px}
-.tools{margin:2px 0 8px}.tools summary{font-weight:400;color:var(--dim)}
-.tools ul{margin:6px 0 0;padding:0;list-style:none;color:var(--dim)}
-.tools li{overflow-wrap:anywhere;padding:1px 0 1px 14px}
-.busy::after{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;animation:p 1.2s infinite alternate;align-self:center}
-@keyframes p{to{opacity:.2}}
-@media(prefers-reduced-motion:reduce){.busy::after{animation:none}}
-.end{border-top:1px solid var(--line);padding-top:10px;color:var(--dim);white-space:pre-wrap;overflow-wrap:anywhere}
-.end.bad,#err{color:var(--bad)}
-form{border-top:1px solid var(--line);background:var(--panel);padding:14px 28px}
-form>div{max-width:760px;margin:auto}
-textarea{resize:none;height:68px;display:block}
-.actions{display:flex;gap:8px;align-items:center;margin-top:8px}
-#err{flex:1;min-width:0;font-size:13px}
-dialog{border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:22px 24px;width:min(560px,92vw)}
-dialog::backdrop{background:#0008}
-dialog h2{font-size:18px;margin:0 0 6px;font-weight:650}
-dialog p{margin:0 0 10px}dialog ol{margin:0 0 12px;padding-left:20px}dialog li{margin-bottom:6px}
-dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:all;background:var(--bg)}
-dialog .row{flex-wrap:wrap}#setupErr{color:var(--bad)}
-</style>
-<aside>
-  <h1>Tandem</h1>
-  <div><label class="label" for="dir">Project folder</label>
-    <div class="row"><input type="text" id="dir" spellcheck="false" placeholder="No folder chosen"><button id="pick">Browse</button></div></div>
-  <fieldset><legend>What should they do?</legend>
-    <div class="seg"><label><input type="radio" name="mode" value="build">Build</label><label><input type="radio" name="mode" value="discuss">Discuss</label></div>
-    <p class="hint" id="modeHint"></p></fieldset>
-  <fieldset><legend>Who leads?</legend>
-    <div class="seg"><label><input type="radio" name="lead" value="claude">Claude</label><label><input type="radio" name="lead" value="codex">ChatGPT</label></div></fieldset>
-  <div><label class="label" for="rounds" id="roundsLabel">Reviews at most</label><input type="number" id="rounds" min="1" max="10"></div>
-  <div><div class="row" style="margin-bottom:2px"><span class="label" style="flex:1;margin:0">Accounts</span><button id="check">Check again</button></div>
-    <div id="agents"></div></div>
-  <details><summary>More options</summary>
-    <div class="field check"><input type="checkbox" id="claudeCommands"><div><label for="claudeCommands">Let Claude run commands</label>
-      <p class="hint">Needed for tests and builds. These run with your full Windows access, without asking. ChatGPT runs commands inside Codex's sandbox.</p></div></div>
-    <div class="field"><label class="label" for="claudeModel">Claude model</label><input type="text" id="claudeModel" spellcheck="false" placeholder="Default"></div>
-    <div class="field"><label class="label" for="codexModel">ChatGPT model</label><input type="text" id="codexModel" spellcheck="false" placeholder="Default"></div>
-  </details>
+<meta name="color-scheme" content="light dark">
+<title>Pairwren</title>
+<link rel="stylesheet" href="/app.css">
+
+<!-- The wren is the logo. The icons get their lines from the class "i". -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="wren" viewBox="0 0 100 92"><path d="M25 57 11 21" stroke="var(--c)" stroke-width="13" stroke-linecap="round"/><path fill="var(--c)" d="M18 50C20 74 34 87 52 87c20 0 33-15 33-36 0-4 0-8-.6-12L97 33.500 82.500 29C79 20 72 15 63.500 15 52 15 45.500 23 42 32c-3 8-9 14-24 18Z"/><path d="M33 57c5 11 20 13 29-1-9-7-19-7-29 1Z" fill="#0003"/><circle cx="67.500" cy="32.500" r="4.200" fill="var(--bg)"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.500 12.500v-9a1 1 0 0 1 1-1H6L7.700 4.500h5.800a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1Z"/></symbol>
+  <symbol id="i-out" viewBox="0 0 16 16"><path d="M9.500 2.500h4v4M13.500 2.500l-6 6M12 9.500v3a1 1 0 0 1-1 1H3.500a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 16 16"><path d="M5.500 2.500 2 6l3.500 3.500M2.500 6h7a4 4 0 0 1 0 8H6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M13.500 8a5.500 5.500 0 1 1-1.700-4M13.500 1.500V5H10"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 16 16"><path d="M1.500 4.500h7M12.500 4.500h2M1.500 11.500h2M7.500 11.500h7"/><circle cx="10.500" cy="4.500" r="2"/><circle cx="5.500" cy="11.500" r="2"/></symbol>
+  <symbol id="i-side" viewBox="0 0 16 16"><rect x="1.500" y="2.500" width="13" height="11" rx="2"/><path d="M6 2.500v11"/></symbol>
+  <symbol id="i-view" viewBox="0 0 16 16"><rect x="1.500" y="2.500" width="13" height="11" rx="2"/><path d="M1.500 5.700h13M4 4.100h.01M6 4.100h.01"/></symbol>
+  <symbol id="i-point" viewBox="0 0 16 16"><path d="m6.200 6.200 2.700 7.600 1.600-3.300 3.300-1.600-7.600-2.700ZM5 1.500V3M1.500 5H3M2.500 2.500l1 1M7.500 2.500l-1 1M2.500 7.500l1-1"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 16 16"><rect x="4" y="1.500" width="8" height="13" rx="1.800"/><path d="M7.200 12h1.600"/></symbol>
+  <symbol id="i-wide" viewBox="0 0 16 16"><path d="M9.500 2.500h4v4M6.500 13.500h-4v-4M13.500 2.500l-4.500 4.500M2.500 13.500 7 9"/></symbol>
+  <symbol id="i-close" viewBox="0 0 16 16"><path d="m3.500 3.500 9 9M12.500 3.500l-9 9"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 18 18"><path d="m15 8.200-6.100 6.100a3.600 3.600 0 0 1-5.100-5.100l6.400-6.400a2.400 2.400 0 0 1 3.400 3.400l-6.300 6.300a1.200 1.200 0 0 1-1.700-1.700L11 5.400"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 16 16"><path d="M2 5.500h11M10.500 3 13 5.500 10.500 8M14 10.500H3M5.500 8 3 10.500 5.500 13"/></symbol>
+  <symbol id="i-send" viewBox="0 0 16 16"><path stroke-width="2" d="M8 13.500V3M3.500 7.500 8 3l4.500 4.500"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-tick" viewBox="0 0 16 16"><path stroke-width="2" d="m3 8.500 3.300 3.300L13 4.500"/></symbol>
+  <symbol id="i-down" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></symbol>
+  <symbol id="i-file" viewBox="0 0 16 16"><path d="M9 1.500H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-8l-4-4Zm0 0v4h4"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 5.800v3M8 11.200h.01M6.900 2.400 1.300 12a1.200 1.200 0 0 0 1 1.900h11.400a1.200 1.200 0 0 0 1-1.900L9.100 2.400a1.300 1.300 0 0 0-2.200 0Z"/></symbol>
+  <symbol id="i-net" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.300"/><path d="M1.700 8h12.600M8 1.700c4 4 4 8.600 0 12.600M8 1.700c-4 4-4 8.600 0 12.600"/></symbol>
+</svg>
+
+<aside id="aside">
+  <div class="brand"><svg width="38" height="18" viewBox="0 0 200 92" aria-hidden="true"><use href="#wren" width="100" height="92" class="claude"/><use href="#wren" width="100" height="92" class="codex" transform="matrix(-1 0 0 1 200 0)"/></svg>Pairwren</div>
+  <button class="wide line" id="reset"><svg class="i"><use href="#i-plus"/></svg>New conversation</button>
+  <section><div class="titled"><h2>Project folder</h2><button class="icon" id="openFolder" aria-label="Open the folder" title="Open the folder"><svg class="i"><use href="#i-out"/></svg></button></div>
+    <button class="wide folder" id="pick"><svg class="i"><use href="#i-folder"/></svg><span><b id="folderName"></b><small id="folderPath"></small></span></button>
+    <button class="wide" id="undo" hidden><svg class="i"><use href="#i-undo"/></svg><span></span></button></section>
+  <section id="recent"><div class="titled"><h2>Conversations</h2></div><ul id="chats"></ul></section>
+  <section><div class="titled"><h2>Accounts</h2><button class="icon" id="check" aria-label="Check accounts again" title="Check again"><svg class="i"><use href="#i-check"/></svg></button></div>
+    <div id="accounts"></div></section>
+  <button class="wide" id="openSettings"><svg class="i"><use href="#i-settings"/></svg>Settings</button>
 </aside>
+
 <main>
+  <header id="top">
+    <button class="icon" id="side" aria-label="Show or hide the sidebar" title="Show or hide the sidebar"><svg class="i"><use href="#i-side"/></svg></button>
+    <b id="title"></b>
+    <button class="small" id="openView" aria-expanded="false" hidden><svg class="i"><use href="#i-view"/></svg>Preview</button>
+  </header>
   <div id="log" aria-live="polite"></div>
-  <form id="form"><div>
-    <textarea id="task" aria-label="Message" placeholder="Describe what you want them to work on"></textarea>
-    <div class="actions"><div id="err" role="alert"></div><button type="button" id="reset">New conversation</button><button type="button" id="stop" hidden>Stop</button><button class="primary" id="send">Start</button></div>
-  </div></form>
+  <footer>
+    <button id="jump" class="line small" hidden>Jump to latest</button>
+    <div id="status" hidden><i class="ring"></i><span></span></div>
+    <div id="err" role="alert"></div>
+    <form id="form">
+      <div id="shots"></div>
+      <div class="write"><textarea id="task" rows="2" aria-label="Message"></textarea><button type="button" class="icon" id="attach" aria-label="Add files or pictures" title="Add files or pictures. You can also paste or drop them here."><svg class="i"><use href="#i-clip"/></svg></button><input type="file" id="file" multiple hidden></div>
+      <div class="bar">
+        <div class="seg" role="radiogroup" aria-label="What should they do?"><label title="One does the work, the other one reviews it"><input type="radio" name="mode" value="build">Build</label><label title="Each builds its own version, and you pick one"><input type="radio" name="mode" value="race">Race</label><label title="They talk it through and change no files"><input type="radio" name="mode" value="discuss">Discuss</label></div>
+        <div class="chips"><button type="button" class="chip" id="leadChip" aria-haspopup="menu"></button>
+        <button type="button" class="icon" id="swap" aria-label="Swap who leads" title="Swap who leads"><svg class="i"><use href="#i-swap"/></svg></button>
+        <button type="button" class="chip" id="otherChip" aria-haspopup="menu"></button></div>
+        <div class="go"><button type="button" class="line" id="stop" aria-label="Stop" title="Stop" hidden><svg class="i"><use href="#i-stop"/></svg></button>
+        <button class="solid" id="send" aria-label="Send" title="Send"><svg class="i"><use href="#i-send"/></svg></button></div>
+      </div>
+    </form>
+    <div id="hint"><span id="hint1"></span><select id="rounds" aria-label="How many rounds"></select><span id="hint2"></span></div>
+  </footer>
 </main>
+
+<section id="view" aria-label="Preview" hidden>
+  <div id="split" role="separator" aria-orientation="vertical" aria-label="Width of the preview" tabindex="0"></div>
+  <header>
+    <div class="seg" id="versions" role="radiogroup" aria-label="Version" hidden></div>
+    <span id="pageBox"><select id="page" aria-label="Page"></select><svg class="i"><use href="#i-down"/></svg></span>
+    <button class="small solid" id="take" hidden></button>
+    <span class="push"></span>
+    <button class="small" id="point" title="Click something in the page and say what to change"><svg class="i"><use href="#i-point"/></svg><span>Point at it</span></button>
+    <button class="icon" id="phone" aria-label="Phone size" title="Phone size" aria-pressed="false"><svg class="i"><use href="#i-phone"/></svg></button>
+    <button class="icon" id="reload" aria-label="Start the page again" title="Start the page again"><svg class="i"><use href="#i-check"/></svg></button>
+    <button class="icon" id="browser" aria-label="Open in your browser" title="Open in your browser"><svg class="i"><use href="#i-out"/></svg></button>
+    <button class="icon" id="wide" aria-label="Use the whole window" title="Use the whole window" aria-pressed="false"><svg class="i"><use href="#i-wide"/></svg></button>
+    <button class="icon" id="closeView" aria-label="Close the preview" title="Close the preview"><svg class="i"><use href="#i-close"/></svg></button>
+  </header>
+  <div id="bars"></div>
+  <div id="stage"></div>
+</section>
+
+<div class="menu" id="menu" popover role="menu"></div>
+
+<dialog id="settings" aria-labelledby="settingsTitle">
+  <h2 id="settingsTitle">Settings</h2>
+  <div class="field switch"><div><label for="claudeCommands">Let Claude run commands</label><p>Needed for tests and builds. They run with your full Windows access, without asking. ChatGPT runs commands inside Codex's sandbox.</p></div><input type="checkbox" role="switch" id="claudeCommands"></div>
+  <div class="field switch"><div><label for="planFirst">Plan before building</label><p>They write and check a plan first. Useful for big jobs. Uses more of your limits.</p></div><input type="checkbox" role="switch" id="planFirst"></div>
+  <div class="field switch"><div><label for="extras">Use my connectors and plugins</label><p>Such as ElevenLabs, Artlist or Codex's Sound plugin. They can use many times more of your limits, and some cost credits. Turn this on only for jobs that need them.</p></div><input type="checkbox" role="switch" id="extras"></div>
+  <div class="field switch"><div><label for="pause">Ask me before using more</label><p>Pauses between steps once a run has used this much of a 5-hour limit.</p></div><select id="pause" class="line"><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="50">50%</option><option value="0">Never</option></select></div>
+  <div class="field switch"><div><label for="sound">Chirp when they need me</label><p>A short sound when they are done or ask something while you are in another window.</p></div><input type="checkbox" role="switch" id="sound"></div>
+  <div class="field"><label for="dir">Folder path</label><p style="margin-bottom:8px">Type a path here if you do not want to browse for it.</p><input type="text" id="dir" spellcheck="false"></div>
+  <div class="bar"><span class="plan" style="flex:1">Pairwren {{version}}</span><button class="solid" id="settingsDone">Done</button></div>
+</dialog>
+
+<dialog id="viewer" aria-label="Picture"><img alt=""></dialog>
+
+<dialog id="changes" aria-labelledby="changesTitle">
+  <div class="titled"><h2 id="changesTitle"></h2><button class="icon" id="changesClose" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></button></div>
+  <div id="changesList"></div>
+</dialog>
+
+<dialog id="deleteBox" aria-labelledby="deleteTitle">
+  <h2 id="deleteTitle">Delete this conversation?</h2><p id="deleteName"></p><p class="plan" style="white-space:normal">Your project's files stay as they are.</p>
+  <div class="bar"><span style="flex:1"></span><button class="line" id="deleteNo">Cancel</button><button class="solid" id="deleteYes">Delete</button></div>
+</dialog>
+
+<dialog id="undoBox" aria-labelledby="undoTitle">
+  <h2 id="undoTitle"></h2><p id="undoWhy"></p>
+  <div id="undoLists"></div>
+  <p class="plan" id="undoNote" style="white-space:normal"></p>
+  <p id="undoErr" role="alert"></p>
+  <div class="bar"><span style="flex:1"></span><button class="line" id="undoNo">Cancel</button><button class="solid" id="undoYes"></button></div>
+</dialog>
+
 <dialog id="setup" aria-labelledby="setupTitle">
   <h2 id="setupTitle"></h2><p id="setupWhy"></p>
   <ol id="setupSteps"></ol>
   <pre id="setupCmd"></pre>
   <p id="setupErr" role="alert"></p>
-  <div class="row"><button id="setupCopy">Copy command</button><button id="setupOpen"></button><span style="flex:1"></span><button class="primary" id="setupDone">Done, check again</button></div>
+  <div class="bar"><button class="line" id="setupCopy">Copy command</button><button class="line" id="setupOpen"></button><span style="flex:1"></span><button class="solid" id="setupDone">Done, check again</button></div>
 </dialog>
-<script>
-const $=id=>document.getElementById(id), token=location.hash.slice(1), names={claude:'Claude',codex:'ChatGPT'};
-const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
-async function api(path,body){
-  const r=await fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:{'X-Token':token},body:body===undefined?undefined:JSON.stringify(body)});
-  const j=await r.json(); if(!r.ok) throw new Error(j.error); return j;
-}
-const attempt=async f=>{$('err').textContent='';try{return await f()}catch(e){$('err').textContent=e.message}};
-const radio=(n,v)=>{const q=document.querySelector(`[name=${n}]${v?`[value=${v}]`:':checked'}`);if(v)q.checked=true;return q.value};
-function hints(){
-  const build=radio('mode')==='build';
-  $('modeHint').textContent=build?'The lead plans and edits files. The other checks the plan and reviews the work.':'They debate your question. No files are changed.';
-  $('roundsLabel').textContent=build?'Reviews at most':'Rounds of discussion';
-}
-document.querySelectorAll('[name=mode]').forEach(r=>r.onchange=hints);
 
-// All model output is added as text, never as HTML.
-function inline(p,s){for(const part of s.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)){
-  if(/^`.+`$/.test(part))p.append(el('code','',part.slice(1,-1)));
-  else if(/^\*\*.+\*\*$/.test(part))p.append(el('strong','',part.slice(2,-2)));
-  else p.append(part)}}
-function render(box,text){text.split(/^[ \t]*```[^\n]*\n?/m).forEach((chunk,i)=>{
-  if(i%2)box.append(el('pre','',chunk.trimEnd()));
-  else for(const para of chunk.split(/\n{2,}/))if(para.trim()){const p=el('p');inline(p,para.trim());box.append(p)}})}
-
-const log=$('log');let step=null,tools=null;
-function empty(){log.replaceChildren();const d=el('div');d.id='empty';
-  d.append(el('h2','','Put Claude and ChatGPT on the same project'),el('p','','Choose a folder, pick who leads, then describe the task below. You can follow the whole exchange here and stop it at any time.'),el('p','','Build changes the files in that folder, so keep a backup or use Git.'));log.append(d)}
-function running(on){$('stop').hidden=!on;$('send').disabled=$('reset').disabled=on;$('send').textContent=on?'Working':'Start'}
-function show(e){
-  const pinned=log.scrollHeight-log.scrollTop-log.clientHeight<80;
-  if(e.type==='clear'){step=null;empty();running(false);return}
-  $('empty')?.remove();
-  if(e.type==='user'){log.append(el('div','user',e.text));running(true)}
-  if(e.type==='step'){step=el('section','step '+e.agent);const h=el('div','head busy');h.append(el('span','who',names[e.agent]),el('span','what',e.text));step.append(h,el('div','body'));log.append(step);tools=null}
-  if(e.type==='text'&&step){render(step.lastChild,e.text);tools=null}
-  if(e.type==='tool'&&step){
-    if(!tools){tools=el('details','tools');tools.append(el('summary'),el('ul'));step.lastChild.append(tools)}
-    tools.lastChild.append(el('li','',e.text));const n=tools.lastChild.children.length;tools.firstChild.textContent=n===1?'1 action':n+' actions'}
-  if(e.type==='stepEnd'&&step)step.firstChild.classList.remove('busy');
-  if(e.type==='runEnd'){log.append(el('div','end'+(e.ok?'':' bad'),e.text));running(false)}
-  if(pinned)log.scrollTop=log.scrollHeight;
-}
-const toolNames={claude:'Claude Code',codex:'Codex'};
-const say={missing:'Not installed',signedOut:'Signed out',ready:'Ready'};
-async function agents(){
-  $('check').disabled=true;
-  if(!$('agents').children.length)$('agents').append(el('p','hint','Checking'));
-  await attempt(async()=>{const list=await api('agents');$('agents').replaceChildren(...list.map(a=>{
-    const d=el('div','agent '+a.agent);d.append(el('b','',names[a.agent]),el('span','',a.state==='missing'?toolNames[a.agent]+' not installed':say[a.state]));
-    if(a.state!=='ready'){const action=a.state==='missing'?'install':'login',b=el('button','',action==='install'?'Install':'Sign in');
-      b.onclick=()=>attempt(()=>openSetup(a.agent,action));d.append(b)}
-    return d}))});
-  $('check').disabled=false;
-}
-// Every step has a manual route, because Windows can block the automatic one without telling us.
-async function openSetup(agent,action){
-  const tool=toolNames[agent],install=action==='install';
-  const {command}=await api('setup',{agent,action});
-  $('setupTitle').textContent=(install?'Install ':'Sign in to ')+tool;
-  $('setupWhy').textContent=install?`Tandem works through ${tool}, a separate tool from the ${names[agent]} app. This is the official installer${agent==='codex'?', with one line changed so it also works on PCs where it stops with an OSArchitecture error':''}.`:`This signs ${tool} in to your ${names[agent]} account.`;
-  $('setupSteps').replaceChildren(...(install
-    ?['Copy the command below.','Open PowerShell. It may open behind this window.','Right-click in PowerShell to paste, then press Enter and wait for it to finish. It can look frozen for a few minutes while it downloads.'+(agent==='codex'?' If it asks to start Codex now, type n.':'')]
-    :['Open the sign-in and follow it in your browser.','If nothing opens, copy the command below, paste it into PowerShell and press Enter.']).map(t=>el('li','',t)));
-  $('setupCmd').textContent=command;$('setupErr').textContent='';$('setupCopy').textContent='Copy command';
-  $('setupOpen').textContent=install?'Open PowerShell':'Open sign-in';
-  $('setupOpen').onclick=async()=>{$('setupErr').textContent='';try{await api('setup',{agent,action:install?'openTerminal':'openLogin'})}
-    catch(e){$('setupErr').textContent='Windows did not open it ('+e.message+'). Open PowerShell from the Start menu instead.'}};
-  $('setup').showModal();
-}
-$('setupCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('setupCmd').textContent);$('setupCopy').textContent='Copied'}
-  catch{getSelection().selectAllChildren($('setupCmd'));$('setupCopy').textContent='Press Ctrl+C'}};
-$('setupDone').onclick=()=>{$('setup').close();agents()};
-$('check').onclick=agents;
-$('pick').onclick=()=>attempt(async()=>{const r=await api('pick',{});if(r.dir)$('dir').value=r.dir});
-$('stop').onclick=()=>attempt(()=>api('stop',{}));
-$('reset').onclick=()=>attempt(()=>api('reset',{}));
-$('task').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!$('send').disabled)$('form').requestSubmit()}};
-$('form').onsubmit=e=>{e.preventDefault();attempt(async()=>{
-  await api('run',{task:$('task').value,settings:{dir:$('dir').value,mode:radio('mode'),lead:radio('lead'),rounds:+$('rounds').value,claudeModel:$('claudeModel').value.trim(),codexModel:$('codexModel').value.trim(),claudeCommands:$('claudeCommands').checked}});
-  $('task').value=''})};
-empty();
-attempt(async()=>{const s=await api('settings');for(const k of ['dir','rounds','claudeModel','codexModel'])$(k).value=s[k];$('claudeCommands').checked=s.claudeCommands;radio('mode',s.mode);radio('lead',s.lead);hints();
-  new EventSource('/api/events?t='+token).onmessage=m=>show(JSON.parse(m.data));agents()});
-</script>
+<script src="/app.js"></script>
 </html>

@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+from fake import *
+a = sys.argv
+if 'auth' in a: sys.exit(1 if os.environ.get('FAKE_OUT') == 'claude' else 0)
+def usage(): out({"type": "control_response", "response": {"request_id": "2", "response": {"rate_limits": {"five_hour": {"utilization": used('claude'), "resets_at": "2099-12-24T18:00:00Z"}}}}})
+turn = any(x.startswith(('--tools', '--disallowed')) for x in a)
+log('claude', *a[1:]) if turn else None
+if not turn:
+    while (m := inbox.get()) is not None:
+        if m['request']['subtype'] == 'get_usage': usage(); sys.exit(0)
+        L = ['low', 'medium', 'high', 'xhigh', 'max']; M = lambda v, n, d, **k: dict(value=v, displayName=n, description=d, **k, **({} if n == 'Haiku 4.5' else dict(supportedEffortLevels=L)))
+        out({"type": "control_response", "response": {"request_id": "1", "response": {"account": {"subscriptionType": "Claude Max"}, "models": [M("default", "Default", "Opus 5.6 · For complex work and everyday tasks"), M("opus", "Opus 5.6", "For complex work and everyday tasks"), M("sonnet", "Sonnet 5.6", "Most efficient for simpler tasks"), M("fable", "Fable 5.2", "For your toughest challenges"), M("haiku", "Haiku 5.5", "Fastest for quick answers"), M("claude-opus-5-5", "Opus 5.5", "For complex work", overflow=True), M("claude-haiku-4-5", "Haiku 4.5", "Fast", overflow=True)]}}})
+    sys.exit(0)
+ev = lambda **e: out({"type": "stream_event", "parent_tool_use_id": None, "event": e})
+said = []
+def text_of(m): c = m['message']['content']; log('claude heard', len([x for x in c if x['type'] == 'image']), 'pictures', json.dumps(c[0]['text'])[-160:]); return c[0]['text']
+def listen(block=False):
+    try:
+        while True:
+            m = inbox.get(block)
+            if m is None: return False
+            if m['type'] == 'user': said.append(text_of(m)); return True
+            usage()
+    except queue.Empty: return True
+def content(*c): out({"type": "assistant", "parent_tool_use_id": None, "message": {"content": list(c)}})
+def typed(t):
+    ev(type='content_block_start', content_block={'type': 'text'})
+    for i in range(0, len(t), 9): ev(type='content_block_delta', delta={'type': 'text_delta', 'text': t[i:i+9]}); wait(.035)
+    content({'type': 'text', 'text': t})
+def tool(name, inp):
+    ev(type='content_block_start', content_block={'type': 'tool_use', 'name': name})
+    if name in ('Write', 'Edit'):
+        raw = json.dumps(inp); step = max(24, len(raw) // 70)
+        for i in range(0, len(raw), step): ev(type='content_block_delta', delta={'type': 'input_json_delta', 'partial_json': raw[i:i+step]}); wait(.05); listen()
+    content({'type': 'tool_use', 'name': name, 'input': inp})
+def heard():
+    listen(); return ' '.join(re.search(r'--- Message ---\n(.*?)\n--- end ---', s, re.S).group(1) for s in said if '--- Message ---' in s)
+m = inbox.get(); p = text_of(m)
+out({"type": "system", "subtype": "init", "session_id": "s"}); wait(.5)
+code = 0
+for kind, v in plan('claude', p, heard):
+    if kind == 'say': typed(v)
+    elif kind == 'read': tool('Read', {'file_path': os.path.abspath(v)}); wait(.2)
+    elif kind == 'write': tool('Write', {'file_path': os.path.abspath(v[0]), 'content': v[1]}); open(v[0], 'w', encoding='utf-8').write(v[1]); wait(.2)
+    elif kind == 'edit':
+        tool('Edit', {'file_path': os.path.abspath(v[0]), 'old_string': v[1], 'new_string': v[2]}); t = open(v[0], encoding='utf-8').read(); assert v[1] in t, v[1]; open(v[0], 'w', encoding='utf-8').write(t.replace(v[1], v[2], 1)); wait(.1)
+    elif kind == 'end': typed(v); out({"type": "result", "is_error": False, "result": v, "session_id": "s"})
+    elif kind in ('fail', 'limit'): out({"type": "result", "is_error": True, "result": v, "session_id": "s"}); code = 1
+while listen(True): pass
+sys.exit(code)

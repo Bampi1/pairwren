@@ -7,12 +7,15 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"sync/atomic"
 	"syscall"
+	"unsafe"
 
 	"github.com/jchv/go-webview2"
 	"github.com/jchv/go-webview2/webviewloader"
 	"github.com/ncruces/zenity"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 // prepare stops console windows from flashing up behind the app.
@@ -64,17 +67,75 @@ func openWindow(url string) bool {
 		return false
 	}
 	runtime.LockOSThread() // a window belongs to the thread that made it
+	// Sizes are in the screen's own pixels, of which a sharp screen has more.
+	dpi, screenWide, screenHigh := systemNumber("GetDpiForSystem"), systemNumber("GetSystemMetrics", 0), systemNumber("GetSystemMetrics", 1)
+	if dpi < 96 {
+		dpi = 96
+	}
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
-		AutoFocus:     true,
-		DataPath:      filepath.Join(os.Getenv("LOCALAPPDATA"), "Tandem"),
-		WindowOptions: webview2.WindowOptions{Title: "Tandem", Width: 1180, Height: 800, IconId: 1, Center: true},
+		AutoFocus: true,
+		DataPath:  filepath.Join(os.Getenv("LOCALAPPDATA"), "Pairwren"),
+		WindowOptions: webview2.WindowOptions{Title: "Pairwren", IconId: 1, Center: true,
+			Width: windowSize(1440, 760, dpi, screenWide), Height: windowSize(900, 520, dpi, screenHigh)},
 	})
 	if w == nil {
 		return false
 	}
 	defer w.Destroy()
-	w.SetSize(760, 520, webview2.HintMin)
+	hwnd := uintptr(w.Window())
+	window.Store(hwnd)
+	defer window.Store(0)
+	if systemIsDark() {
+		on := int32(1)
+		windows.DwmSetWindowAttribute(windows.HWND(hwnd), windows.DWMWA_USE_IMMERSIVE_DARK_MODE, unsafe.Pointer(&on), 4)
+	}
+	w.SetSize(int(min(760*dpi/96, screenWide)), int(min(520*dpi/96, screenHigh)), webview2.HintMin)
 	w.Navigate(url)
 	w.Run()
 	return true
+}
+
+// systemNumber asks Windows for a number, and gives 0 if it does not have it.
+func systemNumber(function string, args ...uintptr) uint {
+	p := windows.NewLazySystemDLL("user32.dll").NewProc(function)
+	if p.Find() != nil {
+		return 0
+	}
+	n, _, _ := p.Call(args...)
+	return uint(int32(n))
+}
+
+var (
+	window        atomic.Uintptr // the app's window, or 0 when it runs in a browser
+	flashWindowEx = windows.NewLazySystemDLL("user32.dll").NewProc("FlashWindowEx")
+)
+
+// flashWindow lights up the taskbar button until the user opens the window.
+func flashWindow() {
+	hwnd := window.Load()
+	if hwnd == 0 {
+		return
+	}
+	const trayUntilForeground = 0x2 | 0xC // FLASHW_TRAY | FLASHW_TIMERNOFG
+	info := struct {
+		size    uint32
+		hwnd    uintptr
+		flags   uint32
+		count   uint32
+		timeout uint32
+	}{hwnd: hwnd, flags: trayUntilForeground}
+	info.size = uint32(unsafe.Sizeof(info))
+	flashWindowEx.Call(uintptr(unsafe.Pointer(&info)))
+}
+
+// systemIsDark makes the title bar match the page, which follows Windows' own
+// light or dark setting.
+func systemIsDark() bool {
+	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	light, _, err := k.GetIntegerValue("AppsUseLightTheme")
+	return err == nil && light == 0
 }

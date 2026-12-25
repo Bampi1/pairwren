@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Countdown</title>
+<style>
+  body{margin:0;min-height:100vh;background:#ff5a36;color:#1c1200;font-family:"Arial Black",Impact,system-ui,sans-serif;display:flex;flex-direction:column;justify-content:space-between;padding:4vmin}
+  b{font-size:41vmin;line-height:.82;letter-spacing:-.06em;font-variant-numeric:tabular-nums}
+  .row{display:flex;justify-content:space-between;align-items:end;font-size:4.4vmin}
+  i{display:block;height:3vmin;background:#1c1200;border-radius:99px;transform-origin:left}
+  span{background:#ffe9c9;padding:.1em .5em;border-radius:99px}
+</style></head><body>
+<div class="row"><div>Days to go</div><span id="year"></span></div>
+<b id="d"></b>
+<div><i id="bar"></i><div class="row" style="margin-top:3vmin"><div id="rest"></div><div>Confetti at midnight</div></div></div>
+<script>
+const y=new Date().getFullYear(),to=new Date(y+1,0,1),from=new Date(y,0,1),two=n=>String(n).padStart(2,'0');year.textContent=y+1;
+function clock(){const s=Math.max(0,(to-Date.now())/1000|0);d.textContent=s/86400|0;rest.textContent=[(s/3600|0)%24,(s/60|0)%60,s%60].map(two).join(':');bar.style.scale=1-(to-Date.now())/(to-from)+' 1'}
+clock();setInterval(clock,250);
+</script></body></html>

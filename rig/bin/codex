@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+from fake import *
+a = sys.argv
+if 'login' in a: sys.exit(0)
+note = lambda method, **p: out({"method": method, "params": p})
+said = []
+def text_of(i): log('codex heard', len(i) - 1, 'pictures', json.dumps(i[0]['text'])[-160:]); return i[0]['text']
+def handle(m):
+    k, i = m['method'], m.get('id')
+    if k == 'initialize': out({'id': i, 'result': {}})
+    if k == 'account/rateLimits/read': out({'id': i, 'result': {'rateLimits': {'primary': {'usedPercent': used('codex'), 'windowDurationMins': 300, 'resetsAt': 4000000000}}}})
+    if k == 'account/read': out({"id": i, "result": {"account": {"type": "chatgpt", "planType": "plus"}}})
+    if k == 'config/read': out({"id": i, "result": {"config": {}}})
+    if k == 'model/list':
+        M = lambda v, n, d, **k: dict(model=v, displayName=n, description=d, defaultReasoningEffort='low', supportedReasoningEfforts=[dict(reasoningEffort=e) for e in ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']], **k)
+        out({"id": i, "result": {"data": [M("gpt-6.3-astra", "GPT-6.3-Astra", "Our most capable and intuitive model.", isDefault=True), M("gpt-6.2-sol", "GPT-6.2-Sol", "Fast, go-to model for coding and everyday work."), *[M(f"gpt-{i}", "GPT-" + n, d) for i, n, d in [("a", "6.2-Astra", "Previous generation model for complex coding and professional work."), ("b", "6.1 Terra", "Efficient model that excels at visual understanding and computer use."), ("c", "6.1-Sol", "Previous generation model for coding and everyday work."), ("d", "6-Astra", "Older model for complex work."), ("e", "6-Luna", "Small and quick.")]]]}})
+    if k in ('thread/start', 'thread/resume'): out({'id': i, 'result': {'thread': {'id': 't'}}})
+    if k == 'turn/steer': said.append(text_of(m['params']['input'])); out({'id': i, 'result': {'turnId': 'u'}})
+    return k
+def listen(block=False):
+    try:
+        while True:
+            m = inbox.get(block)
+            if m is None: sys.exit(0)
+            k = handle(m)
+            if block: return m if k == 'turn/start' else None
+    except queue.Empty: pass
+def heard(): listen(); return ' '.join(re.search(r'--- Message ---\n(.*?)\n--- end ---', s, re.S).group(1) for s in said if '--- Message ---' in s)
+while not (m := listen(True)): pass
+log('codex', *a[1:])
+p = text_of(m['params']['input']); out({'id': m['id'], 'result': {'turn': {'id': 'u'}}}); note('turn/started', turn={'id': 'u'}); wait(.5)
+def typed(t):
+    note('item/started', item={'type': 'agentMessage', 'text': ''})
+    for i in range(0, len(t), 9): note('item/agentMessage/delta', delta=t[i:i+9]); wait(.035); listen()
+    note('item/completed', item={'type': 'agentMessage', 'text': t})
+def change(path, diff, kind):
+    for n in range(0, len(diff), max(1, len(diff) // 30)): note('item/fileChange/patchUpdated', changes=[{'path': os.path.abspath(path), 'kind': {'type': kind}, 'diff': diff[:n]}]); wait(.08); listen()
+    note('item/completed', item={'type': 'fileChange', 'status': 'completed', 'changes': [{'path': os.path.abspath(path), 'kind': {'type': kind}, 'diff': diff}]})
+failed = None
+for kind, v in plan('codex', p, heard):
+    if kind == 'think': note('item/started', item={'type': 'reasoning'}); note('item/reasoning/summaryTextDelta', delta=f'**{v}**\n'); wait(1)
+    elif kind == 'say': typed(v)
+    elif kind == 'read': note('item/started', item={'type': 'commandExecution', 'command': f'cat {v}', 'commandActions': [{'type': 'read', 'path': v}]}); wait(.2); note('item/completed', item={'type': 'commandExecution', 'command': f'cat {v}', 'status': 'completed'})
+    elif kind == 'write': change(v[0], v[1], 'add'); open(v[0], 'w', encoding='utf-8').write(v[1]); wait(.2)
+    elif kind == 'edit': change(v[0], f'-{v[1]}\n+{v[2]}', 'update'); t = open(v[0], encoding='utf-8').read(); open(v[0], 'w', encoding='utf-8').write(t.replace(v[1], v[2], 1))
+    elif kind == 'end': typed(v)
+    elif kind == 'fail': failed = v
+note('turn/completed', turn={'id': 'u', 'status': 'failed', 'error': {'message': failed}} if failed else {'id': 'u', 'status': 'completed'})
+while True: listen(True)

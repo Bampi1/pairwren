@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Until New Year</title>
+<style>
+  body{margin:0;height:100vh;overflow:hidden;background:radial-gradient(120% 90% at 50% 110%,#3b2a6b,#120d2b 60%);color:#fff;font-family:Georgia,serif;display:grid;place-content:center;text-align:center}
+  canvas{position:fixed;inset:0;width:100%;height:100%}
+  main{position:relative}p{margin:0;font-size:26px;color:#e9d8ff}
+  .n{display:flex;gap:34px;justify-content:center;margin:20px 0 8px}.n div{width:150px}.n b{display:block;font-size:104px;line-height:1;font-weight:400;color:#ffd27a;font-variant-numeric:tabular-nums}
+</style></head><body><canvas id="c"></canvas>
+<main><p>Until the new year</p><div class="n"><div><b id="d"></b>days</div><div><b id="h"></b>hours</div><div><b id="m"></b>minutes</div><div><b id="s"></b>seconds</div></div></main>
+<script>
+const g=c.getContext('2d'),to=new Date(new Date().getFullYear()+1,0,1);let sparks=[];
+function size(){c.width=innerWidth;c.height=innerHeight}size();onresize=size;
+function burst(x,y,h){for(let i=0;i<70;i++){const a=i/70*6.283,v=1+Math.random()*3;sparks.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,t:80,h})}}
+function clock(){let s=Math.max(0,(to-Date.now())/1000|0);d.textContent=s/86400|0;h.textContent=(s/3600|0)%24;m.textContent=(s/60|0)%60;document.getElementById('s').textContent=s%60}
+function frame(){g.clearRect(0,0,c.width,c.height);sparks=sparks.filter(p=>p.t-->0);for(const p of sparks){p.x+=p.vx;p.y+=p.vy+=.03;g.fillStyle=`hsla(${p.h},95%,70%,${p.t/80})`;g.fillRect(p.x,p.y,3,3)}
+ if(Math.random()<.03)burst(Math.random()*c.width,Math.random()*c.height*.5,Math.random()*360);requestAnimationFrame(frame)}
+clock();setInterval(clock,500);burst(innerWidth*.2,innerHeight*.25,40);burst(innerWidth*.8,innerHeight*.2,310);burst(innerWidth*.6,innerHeight*.12,190);for(let i=0;i<22;i++)sparks.forEach(p=>{p.x+=p.vx;p.y+=p.vy+=.03;p.t--});frame();
+</script></body></html>
