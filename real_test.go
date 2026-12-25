@@ -29,6 +29,7 @@ type openAI struct {
 type asked struct {
 	tools    []string
 	done     int      // commands it has run since the user's last message
+	results  []string // what those commands gave
 	said     []string // by the user
 	pictures int
 	model    string
@@ -51,6 +52,7 @@ func (o *openAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Type    string          `json:"type"`
 			Role    string          `json:"role"`
 			Content json.RawMessage `json:"content"`
+			Output  json.RawMessage `json:"output"`
 		} `json:"input"`
 	}
 	var raw json.RawMessage
@@ -63,13 +65,14 @@ func (o *openAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for _, i := range in.Input {
 		if strings.HasSuffix(i.Type, "_output") {
 			a.done++
+			a.results = append(a.results, string(i.Output))
 		}
 		var parts []struct{ Text string }
 		if i.Role == "user" && json.Unmarshal(i.Content, &parts) == nil {
 			for _, p := range parts {
 				a.said = append(a.said, p.Text)
 				if strings.HasPrefix(p.Text, "Step ") {
-					a.done = 0
+					a.done, a.results = 0, nil
 				}
 			}
 		}
@@ -159,6 +162,9 @@ func TestRealCodex(t *testing.T) {
 			}
 		})
 		t.Logf("%.1f s, %v\n%s", time.Since(start).Seconds(), err, strings.Join(s.lines, "\n"))
+		for _, r := range api.all[len(api.all)-1].results {
+			t.Logf("gave %.600s", r)
+		}
 		return res, s, err
 	}
 

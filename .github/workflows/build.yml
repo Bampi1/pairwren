@@ -3,46 +3,14 @@ on: [push]
 permissions:
   contents: read
 jobs:
-  proof:
+  codex:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod }
-      - shell: bash
-        run: |
-          go test -count=3 -run TestUndoSameContentsAtOnce .
-          sed -i 's/; missing != nil {/; true || missing != nil {/' undo.go
-          grep -n "true || missing" undo.go
-          go test -count=1 -run TestUndoSameContentsAtOnce . | tail -5 || true
-  window:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with: { go-version-file: go.mod }
-      - run: ./build.sh
-        shell: bash
-      - shell: powershell
-        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
-      - run: npm i --no-save --silent playwright-core@1.63.0
-        working-directory: rig
-      - run: node w1.js
-        working-directory: rig
-        env: { LOUD: "1" }
-        timeout-minutes: 4
-      - if: always()
-        shell: bash
-        working-directory: rig
-        timeout-minutes: 5
-        run: |
-          for t in t1 t2 t3; do node $t.js > $t.log 2>&1 & done; wait
-          for t in t4 t5 t6; do node $t.js > $t.log 2>&1 & done; wait
-          cat t?.log
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: rig
-          path: |
-            rig/run/*/shots
-            rig/run/*/*.log
+      - run: go test -v -count=1 -run "TestRealInstall|TestRealCodex" .
+        env:
+          PAIRWREN_REAL_INSTALL: "1"
+          PAIRWREN_REAL_CODEX: "1"
+          CODEX_NON_INTERACTIVE: "1"
