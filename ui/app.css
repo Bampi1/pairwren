@@ -229,10 +229,10 @@ textarea::placeholder{color:var(--dim)}
 #stage iframe{border:0;width:100%;height:100%;background:#fff}
 #stage>div{margin:auto;padding:24px;max-width:44ch;text-align:center;color:var(--dim)}
 .phone #stage{padding:18px 12px}.phone #stage iframe{width:390px;height:min(100%,844px);margin:auto;border-radius:26px;border:7px solid light-dark(#1a1b1f,#000);box-sizing:content-box;max-width:calc(100% - 14px);max-height:calc(100% - 14px)}
-#bars:empty{display:none}
+#bars{flex:none;max-height:45%;overflow:auto}#bars:empty{display:none}
 #bars>div{display:flex;align-items:center;gap:9px;padding:7px 8px 7px 14px;font-size:13px;border-top:1px solid var(--line);background:var(--bg)}
 #bars>div>svg{color:var(--dim)}#bars .bad>svg{color:var(--bad)}
-#bars details{flex:1}#bars summary{cursor:pointer}#bars p{flex:1;margin:0;overflow-wrap:anywhere}#bars ul{margin:6px 0 4px;padding-left:18px;max-height:130px;overflow:auto;color:var(--dim)}#bars li{overflow-wrap:anywhere}
+#bars details{flex:1}#bars summary{cursor:pointer}#bars p{flex:1;margin:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}#bars ul{margin:6px 0 4px;padding-left:18px;max-height:130px;overflow:auto;color:var(--dim)}#bars li{overflow-wrap:anywhere}
 #bars button{flex:none}
 .whole main,.whole aside,.whole #split{display:none}.whole #view{flex:1;border:0}
 @media(max-width:900px){.viewing main,.viewing aside,.viewing #split,.viewing #wide{display:none}.viewing #view{flex:1;border:0}}

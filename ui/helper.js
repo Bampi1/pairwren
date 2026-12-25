@@ -64,7 +64,7 @@
   }
 
   // The page's policy has no word for this way out, so it is closed here.
-  if (!config.net) window.RTCPeerConnection = window.webkitRTCPeerConnection = function () { report('outside', 'video or data calls', ''); throw new DOMException('Not available in the preview', 'NotAllowedError') };
+  if (!config.net) window.RTCPeerConnection = window.webkitRTCPeerConnection = function () { report('outside', 'calls', ''); throw new DOMException('Not available in the preview', 'NotAllowedError') };
 
   // ---- Where the user is ----
   const page = () => decoded(location.pathname).slice(1);
@@ -87,6 +87,8 @@
     if (!leave(url, e) && a.target && !/^_(self|top|parent)$/.test(a.target) && !a.hasAttribute('download') && here(at(url) || location)) { e.preventDefault(); location.href = url }
   });
   window.open = url => { if (url && !leave(url)) location.href = url; return null };
+  // Scripts can leave, too.
+  if (window.navigation) navigation.addEventListener('navigate', e => { if (e.cancelable && leave(e.destination.url)) e.preventDefault() });
 
   // ---- Pointing ----
   const kinds = { a: 'link', button: 'button', img: 'picture', picture: 'picture', svg: 'drawing', canvas: 'canvas', video: 'video', audio: 'sound player', input: 'field', textarea: 'field', select: 'menu',

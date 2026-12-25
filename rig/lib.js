@@ -11,11 +11,11 @@ module.exports = async (opt, test) => {
   const start = Date.now(); let bad = 0, app, out = '';
   const ok = (n, c, x = '') => { if (!c) bad++; if (!c || LOUD) console.log(c ? 'ok  ' : 'FAIL', n, typeof x === 'string' ? x : JSON.stringify(x)) };
   const run = () => new Promise((done, no) => {
-    app = spawn(path.join(U, '..', 'dist', 'Pairwren.exe'), [], { env: { ...process.env, PATH: path.join(U, 'binw') + ';' + process.env.PATH, PYTHONUTF8: '1', WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=' + port, FAKE_LOG: dir + '/tools.log', APPDATA: path.join(dir, 'cfg'), LOCALAPPDATA: path.join(dir, 'cache'), XDG_CONFIG_HOME: dir + '/cfg', ...opt.env } });
+    app = spawn(path.join(U, '..', 'dist', 'Pairwren.exe'), [], { env: { ...process.env, PATH: path.join(U, 'binw') + ';' + process.env.PATH, PYTHONUTF8: '1', FAKE_LOG: dir + '/tools.log', APPDATA: path.join(dir, 'cfg'), LOCALAPPDATA: path.join(dir, 'cache'), XDG_CONFIG_HOME: dir + '/cfg', ...opt.env } });
     const mine = app; let text = '';
     const hear = d => { text += d; out += d; const m = /http\S+/.exec(text); if (m) done(m[0]) };
     app.stdout.on('data', hear); app.stderr.on('data', hear); app.on('exit', c => { mine.gone = true; no(new Error('the app ended: ' + c + text.slice(-300))) });
-    (async () => { for (let i = 0; i < 120; i++) { try { const b = await chromium.connectOverCDP('http://127.0.0.1:' + port), p = b.contexts()[0].pages().find(p => p.url().startsWith('http://127.0.0.1')); if (p) return done({ b, p }); await b.close() } catch (e) { text = e.message } await new Promise(r => setTimeout(r, 250)) } try { fs.mkdirSync(dir + '/shots', { recursive: true }); execFileSync('powershell', ['-NoProfile', '-File', path.join(U, 'desk.ps1'), path.join(dir, 'shots', 'no-window.png')]); console.log(execFileSync('tasklist').toString().split('\n').filter(l => /pairwren|edge|webview/i.test(l)).join('\n')) } catch (e) { console.log(e.message) } no(new Error('no window: ' + text)) })();
+    (async () => { for (let i = 0; i < 120; i++) { try { const b = await chromium.connectOverCDP('http://127.0.0.1:' + fs.readFileSync(path.join(dir, 'cache/Pairwren/EBWebView/DevToolsActivePort'), 'utf8').split('\n')[0].trim()), p = b.contexts()[0].pages().find(p => p.url().startsWith('http://127.0.0.1')); if (p) return done({ b, p }); await b.close() } catch (e) { text = e.message } await new Promise(r => setTimeout(r, 250)) } try { fs.mkdirSync(dir + '/shots', { recursive: true }); execFileSync('powershell', ['-NoProfile', '-File', path.join(U, 'desk.ps1'), path.join(dir, 'shots', 'no-window.png')]); console.log(execFileSync('tasklist').toString().split('\n').filter(l => /pairwren|edge|webview/i.test(l)).join('\n')) } catch (e) { console.log(e.message) } no(new Error('no window: ' + text)) })();
   });
   let stopping = false;
   const stop = () => new Promise(r => { stopping = true; if (app.gone) return r(); app.on('exit', r); app.kill() });
@@ -35,7 +35,7 @@ module.exports = async (opt, test) => {
       wr: (f, t) => { fs.mkdirSync(path.dirname(dir + '/proj/' + f), { recursive: true }); fs.writeFileSync(dir + '/proj/' + f, t) },
       ready: () => p.waitForFunction(() => document.querySelectorAll('.account:not(.busy)').length === 2),
       open: async () => { await h.ready() },
-      restart: async () => { await stop(); await new Promise(r => setTimeout(r, 1500)); await enter(); await h.ready(); stopping = false },
+      restart: async () => { await stop(); await new Promise(r => setTimeout(r, 1500)); fs.rmSync(path.join(dir, 'cache/Pairwren/EBWebView/DevToolsActivePort'), { force: true }); await enter(); await h.ready(); stopping = false },
       desk: n => execFileSync('powershell', ['-NoProfile', '-File', path.join(U, 'desk.ps1'), path.join(dir, 'shots', n + '.png')]),
       folder: async d => { await p.click('#openSettings'); await p.fill('#dir', d || h.proj); await p.click('#settingsDone'); await p.waitForTimeout(150) },
       send: async t => { const n = await p.locator('.user').count(); await p.fill('#task', t); await p.keyboard.press('Enter'); await p.waitForFunction(n => document.querySelectorAll('.user').length > n && (running || document.querySelector('.end')), n) },
