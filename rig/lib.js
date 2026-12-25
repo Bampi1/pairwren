@@ -15,7 +15,7 @@ module.exports = async (opt, test) => {
     const mine = app; let text = '';
     const hear = d => { text += d; out += d; const m = /http\S+/.exec(text); if (m) done(m[0]) };
     app.stdout.on('data', hear); app.stderr.on('data', hear); app.on('exit', c => { mine.gone = true; no(new Error('the app ended: ' + c + text.slice(-300))) });
-    (async () => { for (let i = 0; i < 120; i++) { try { const b = await chromium.connectOverCDP('http://127.0.0.1:' + port), p = b.contexts()[0].pages().find(p => p.url().startsWith('http://127.0.0.1')); if (p) return done({ b, p }); await b.close() } catch (e) { text = e.message } await new Promise(r => setTimeout(r, 250)) } no(new Error('no window: ' + text)) })();
+    (async () => { for (let i = 0; i < 120; i++) { try { const b = await chromium.connectOverCDP('http://127.0.0.1:' + port), p = b.contexts()[0].pages().find(p => p.url().startsWith('http://127.0.0.1')); if (p) return done({ b, p }); await b.close() } catch (e) { text = e.message } await new Promise(r => setTimeout(r, 250)) } try { fs.mkdirSync(dir + '/shots', { recursive: true }); execFileSync('powershell', ['-NoProfile', '-File', path.join(U, 'desk.ps1'), path.join(dir, 'shots', 'no-window.png')]); console.log(execFileSync('tasklist').toString().split('\n').filter(l => /pairwren|edge|webview/i.test(l)).join('\n')) } catch (e) { console.log(e.message) } no(new Error('no window: ' + text)) })();
   });
   let stopping = false;
   const stop = () => new Promise(r => { stopping = true; if (app.gone) return r(); app.on('exit', r); app.kill() });

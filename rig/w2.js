@@ -1,0 +1,14 @@
+// What pages in the preview can do to the real window: messages that block, the keyboard, endless loops.
+const page = body => `<!DOCTYPE html><meta charset="utf-8"><title>x</title><body style="margin:0;font:20px sans-serif">${body}`;
+require('./lib')({ page: null, quiet: /./, expect: /./, settings: { mode: 'build', lead: 'claude', rounds: 0 }, files: {
+  'index.html': page(`<h1>Dialogs</h1><button id=a onclick="out.textContent += ' alert:' + alert('You win!')">a</button><button id=c onclick="out.textContent += ' confirm:' + confirm('Again?')">c</button><button id=p onclick="out.textContent += ' prompt:' + prompt('Name?','Bo')">p</button><p id=out></p>`),
+  'focus.html': page(`<input id=i><script>i.focus(); setInterval(() => i.focus(), 300); addEventListener('load', () => window.focus())</script>`),
+  'loop.html': page(`<h1>Loop</h1><script>setTimeout(() => { const t = Date.now(); while (Date.now() - t < 9000); }, 300)</script>`),
+} }, async h => {
+  const { p, ok, desk } = h; const frame = async re => { for (let i = 0; i < 60; i++) { const f = p.frames().find(f => re.test(f.url())); if (f && await Promise.race([f.evaluate(() => document.readyState === 'complete'), new Promise(r => setTimeout(r, 400))]).catch(() => 0)) return f; await p.waitForTimeout(50) } };
+  await h.open(); await h.folder(); await p.click('#openView'); await p.waitForSelector('#stage iframe'); h.p.on('dialog', async d => { console.log('dialog', d.type(), d.message()); if (d.type() === 'alert') desk('alert'); await d.accept('typed') }); h.p.on('console', m => console.log('console:', m.text().slice(0, 200)));
+  let f = await frame(/index/); for (const b of 'acp') { await f.click('#' + b); await p.waitForTimeout(600) } console.log('dialogs gave', await f.evaluate(() => out.textContent));
+  await p.click('#task'); await p.keyboard.type('hello '); await p.selectOption('#page', 'focus.html'); await p.waitForTimeout(500); await p.click('#task'); await p.keyboard.type('wor'); await p.waitForTimeout(800); await p.keyboard.type('ld'); await p.waitForTimeout(100); console.log('typed', JSON.stringify(await p.inputValue('#task')), 'page has', JSON.stringify(await (await frame(/focus/)).evaluate(() => i.value)), 'active', await p.evaluate(() => document.activeElement.id || document.activeElement.tagName));
+  await p.evaluate(() => { task.focus(); go('focus.html') }); await p.waitForTimeout(900); console.log('after a reload active', await p.evaluate(() => document.activeElement.id || document.activeElement.tagName)); await p.keyboard.type('!!'); console.log('typed', JSON.stringify(await p.inputValue('#task')));
+  await p.selectOption('#page', 'loop.html'); await p.waitForTimeout(1200); const t = Date.now(); await p.evaluate(() => 1 + 1); await p.click('#task'); const ms = Date.now() - t; console.log('window answers in', ms, 'ms while the page loops'); ok('a loop in the page does not stop the window', ms < 3000, ms);
+});

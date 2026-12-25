@@ -178,7 +178,7 @@ func TestRealCodex(t *testing.T) {
 		}
 		return says("I made the page you asked for.\n\nSHOW PAGE: page.html")
 	}
-	res, s, err := step(Turn{Prompt: "Step one", Write: true, Effort: "high"}, nil, runCodexServer)
+	res, s, err := step(Turn{Prompt: "Step one", Write: true, Effort: "high"}, nil, runCodex)
 	if err != nil || res.Session == "" || res.Text != "I made the page you asked for.\n\nSHOW PAGE: page.html" || len(res.Files) != 1 {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -221,7 +221,7 @@ func TestRealCodex(t *testing.T) {
 				t.Error("nobody there")
 			}
 		})
-	}, runCodexServer)
+	}, runCodex)
 	if err != nil || res.Text != "Heard it." || res.Session != session {
 		t.Errorf("%+v %v", res, err)
 	}
@@ -232,12 +232,12 @@ func TestRealCodex(t *testing.T) {
 		t.Error("it changed a file in a step that only reads")
 	}
 
-	if _, _, err = step(Turn{Prompt: "Step x", Session: "01999999-0000-7000-8000-000000000000"}, nil, runCodexServer); !errors.Is(err, errGone) {
+	if _, _, err = step(Turn{Prompt: "Step x", Session: "01999999-0000-7000-8000-000000000000"}, nil, runCodex); !errors.Is(err, errGone) {
 		t.Error("a session that is gone:", err)
 	}
 	api.answer = func(asked) []map[string]any { return nil }
 	var limit limitError
-	if _, _, err = step(Turn{Prompt: "Step y"}, nil, runCodexServer); !errors.As(err, &limit) {
+	if _, _, err = step(Turn{Prompt: "Step y"}, nil, runCodex); !errors.As(err, &limit) {
 		t.Error("the limit:", err)
 	}
 	api.answer = func(asked) []map[string]any { return says("From exec.") }

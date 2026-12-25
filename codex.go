@@ -58,6 +58,11 @@ func codexSandbox(t Turn) string {
 // is written and takes messages in the middle of a step. Should it not get
 // going, "codex exec" does the same job without those two.
 func runCodex(ctx context.Context, t Turn, sink Sink) (Result, error) {
+	// On Windows it runs no commands in a folder that it is given by another of
+	// its names, such as one below C:\Users\LONGNA~1.
+	if full, err := filepath.EvalSymlinks(t.Dir); err == nil {
+		t.Dir = full
+	}
 	res, err := runCodexServer(ctx, t, sink)
 	if errors.Is(err, errNoServer) {
 		return runCodexExec(ctx, t, sink)
