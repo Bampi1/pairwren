@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -308,6 +309,43 @@ func TestRealPage(t *testing.T) {
 	}
 	for _, browser := range browsers() {
 		t.Run(filepath.Base(browser), func(t *testing.T) { realPages(t, browser) })
+	}
+}
+
+// The preview's own rules keep a page from the network, and so does the browser
+// without them.
+func TestRealBrowserStaysHome(t *testing.T) {
+	if os.Getenv("PAIRWREN_REAL_PAGE") == "" {
+		t.Skip("set PAIRWREN_REAL_PAGE to run")
+	}
+	for _, browser := range browsers() {
+		t.Run(filepath.Base(browser), func(t *testing.T) {
+			var mu sync.Mutex
+			hits := map[string]bool{}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				hits[r.URL.Path] = true
+				if r.URL.Path == "/page" {
+					fmt.Fprintf(w, `<script>for(const u of ['/own','http://127.0.0.1:%[1]s/number','http://localhost:%[1]s/local','http://other.localhost:%[1]s/other'])fetch(u,{mode:'no-cors'}).catch(()=>{})</script>`, r.Host[strings.LastIndex(r.Host, ":")+1:])
+				}
+			}))
+			defer srv.Close()
+			ctx, cancel := context.WithTimeout(bg, 30*time.Second)
+			defer cancel()
+			tmp := t.TempDir()
+			out, profile := filepath.Join(tmp, "page.png"), filepath.Join(tmp, "profile")
+			cmd := browserCommand(ctx, browser, "our.localhost", strings.Replace(srv.URL, "127.0.0.1", "our.localhost", 1)+"/page", out, profile)
+			prepare(cmd)
+			cmd.Cancel = func() error { return killTree(cmd) }
+			err := cmd.Run()
+			mu.Lock()
+			defer mu.Unlock()
+			if _, no := os.Stat(out); no != nil || err != nil || !hits["/own"] || hits["/number"] || hits["/local"] || hits["/other"] {
+				t.Error(no, err, hits)
+			}
+			removeSoon(profile)
+		})
 	}
 }
 

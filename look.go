@@ -38,6 +38,7 @@ func browserFlags(host string) []string {
 		"--disable-gpu", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
 		"--host-resolver-rules=" + rules, "--proxy-server=127.0.0.1:9", "--proxy-bypass-list=" + bypass,
 		"--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-background-networking", "--mute-audio",
+		"--disable-features=CalculateNativeWinOcclusion", // or it may stop drawing, because nobody can see it
 	}
 }
 
@@ -45,16 +46,7 @@ func browserFlags(host string) []string {
 func browserCommand(ctx context.Context, browser, host, page, out, profile string) *exec.Cmd {
 	flags := browserFlags(host)
 	if self, err := os.Executable(); err == nil && self == browser {
-		cmd := exec.CommandContext(ctx, browser, pictureArg, page, out, profile)
-		// It gives these to WebView2, which must not stop drawing because nobody can see it.
-		flags = append(flags, "--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding")
-		for i, f := range flags {
-			if strings.Contains(f, " ") {
-				flags[i] = `"` + f + `"`
-			}
-		}
-		cmd.Env = append(os.Environ(), "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="+strings.Join(flags, " "))
-		return cmd
+		return exec.CommandContext(ctx, browser, append([]string{pictureArg, page, out, profile}, flags...)...)
 	}
 	return exec.CommandContext(ctx, browser, append([]string{
 		"--headless", "--screenshot=" + out, "--window-size=1280,800", "--virtual-time-budget=4000", "--user-data-dir=" + profile, "--no-default-browser-check",
@@ -67,8 +59,8 @@ const pictureArg = "--picture"
 
 // playCamera does that, if it was started for it.
 func playCamera(args []string) {
-	if len(args) == 5 && args[1] == pictureArg {
-		os.Exit(takePicture(args[2], args[3], args[4]))
+	if len(args) > 4 && args[1] == pictureArg {
+		os.Exit(takePicture(args[2], args[3], args[4], args[5:]))
 	}
 }
 

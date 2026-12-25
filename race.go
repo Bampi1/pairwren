@@ -181,7 +181,7 @@ func (e *Engine) runRace(ctx context.Context, s Settings, task string) (string, 
 	if names := leftOut(project); names != nil {
 		missing = "These are not in your copy: " + strings.Join(names, ", ") + ". "
 	}
-	const report = "Finish with a short report for the user, at most five lines: what you made and how to use it. Do not say who you are, because the user picks without knowing that." + ideas
+	const report = "Finish with a short report for the user, at most five lines: what you made and how to use it. Do not say who you are, because the user picks without knowing that. " + opens + ideas
 	prompts := map[string]string{}
 	for _, a := range both {
 		prompts[a] = raceIntro(a) + "The current folder is your copy. " + missing + quote("The user's request", task) + "Do the work in the current folder. " + report

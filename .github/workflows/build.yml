@@ -9,6 +9,41 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod }
-      - run: go test -count=1 -v -timeout 200s -run "TestRealPage|NextBrowser|WithoutPicture|StuckPageInRace" .
+      - run: go vet ./...
+      - run: go test -count=1 -v -timeout 200s -run "TestRealBrowserStaysHome" .
+        env: { PAIRWREN_REAL_PAGE: "1" }
+        timeout-minutes: 3
+      - run: go test -count=1 -v -timeout 200s -run "TestRealPage" .
         env: { PAIRWREN_REAL_PAGE: "1" }
         timeout-minutes: 5
+  window:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: ./build.sh
+        shell: bash
+      - shell: powershell
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          $a = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $a -Force | Out-Null
+          Set-ItemProperty $a -Name 'Pairwren.exe' -Value '--remote-debugging-port=0'
+          Get-Process msedge, chrome -ErrorAction SilentlyContinue | Stop-Process -Force
+          Rename-Item 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' msedge.off
+          Rename-Item 'C:\Program Files\Google\Chrome\Application\chrome.exe' chrome.off
+      - run: npm i --no-save --silent playwright-core@1.63.0
+        working-directory: rig
+      - run: node w3.js
+        working-directory: rig
+        env: { LOUD: "1" }
+        timeout-minutes: 4
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rig
+          path: |
+            rig/run/*/shots
+            rig/run/*/*.log
+            rig/run/*/procs.txt

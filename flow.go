@@ -28,11 +28,13 @@ const (
 		"SHOW PAGE: index.html (Pairwren opens this HTML page in a browser and shows the user a picture of it)\n" +
 		"SHOW PICTURE: images/logo.png (an existing PNG, JPEG, GIF, WebP or SVG file)\n" +
 		"When you build or change something with an HTML page, show the page when you are done. Pairwren then also tells you if the browser reports errors, " +
-		"so do not test pages in a browser yourself, and leave that out of your report. The user plays with the page in Pairwren's preview, and may also open it by double-clicking the file. " +
-		"So unless the project has its own server or build, use classic scripts instead of ES modules, and do not fetch local files. " +
+		"so do not test pages in a browser yourself. The user plays with the page in Pairwren's preview, which opens by itself. " +
+		"The page also has to work when its file is opened directly, so unless the project has its own server or build, use classic scripts instead of ES modules, and do not fetch local files. " +
 		"The preview has no internet access apart from well-known libraries and fonts.\n\n"
 
-	report = "Finish with a short report for the user in plain words, at most six lines: what they have now, how to use it, and anything important that you could not check." + ideas
+	report = "Finish with a short report for the user in plain words, at most six lines: what they have now, how to use it, and anything important that you could not check. " + opens + ideas
+
+	opens = "If you made a page, it opens by itself next to your report, so leave out how to open it and that you did not try it in a browser."
 
 	ideas = " Then add up to three lines that start with NEXT: and suggest what the user could ask for next, each in a few words the user could send as they are, such as NEXT: Add a high score list"
 )

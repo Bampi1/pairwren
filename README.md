@@ -28,9 +28,10 @@ repeat until the reviewer approves or the review limit is reached. With **Plan
 before building** in **Settings**, they write and check a plan first.
 
 **Race:** both build their own version at the same time, each in its own copy of
-the project. You try them and pick one, and only then see whose it is. You can also
-say what both should improve. Your pick goes into the project, and the winner leads
-from there. Both do the whole job, so a race uses more of your limits than a build.
+the project, so your folder stays as it is for now. You try them and pick one, and
+only then see whose it is. You can also say what both should improve. Your pick goes
+into your folder, and the winner leads from there. Both do the whole job, so a race
+uses more of your limits than a build.
 
 ![Two versions of a countdown page side by side, with buttons to try and to pick each](docs/race.png)
 
@@ -49,8 +50,9 @@ Pages in the project run next to the chat, and follow the files as they change.
 - Projects that need a build step, such as React apps, show up once they are built.
 
 **The agents see it, too.** After a build that has a page, Pairwren opens it in a
-hidden Microsoft Edge. If the browser reports errors, the lead gets them and can fix
-them once. The reviewer gets a picture of the page, what the browser said and what changed.
+hidden browser: Edge, Chrome, or the one that Pairwren's own window runs in. If the
+browser reports errors, the lead gets them and can fix them once. The reviewer gets a
+picture of the page, what the browser said and what changed.
 
 ## Conversations
 

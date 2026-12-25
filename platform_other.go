@@ -33,7 +33,7 @@ func browsers() (found []string) {
 }
 
 // takePicture is for a PC without such a program. See camera_windows.go.
-func takePicture(page, out, profile string) int { return 1 }
+func takePicture(page, out, profile string, flags []string) int { return 1 }
 
 func pickFolder(string) (string, error) {
 	return "", errors.New("The folder picker works on Windows only. Type the folder's path instead.")
