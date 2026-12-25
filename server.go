@@ -29,6 +29,9 @@ var page []byte
 //go:embed ui/app.css
 var styles []byte
 
+//go:embed winres/icon.png
+var icon []byte
+
 //go:embed ui/app.js
 var script []byte
 
@@ -92,6 +95,10 @@ func (s *Server) handler() http.Handler {
 			w.Write(body)
 		})
 	}
+	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(icon)
+	})
 	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()

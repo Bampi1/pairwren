@@ -624,7 +624,7 @@ addEventListener('message', e => {
   if (m.kind === 'error' || m.kind === 'missing') add(view.errors, text(m.text, 400) + (m.file && m.line ? ` (${text(m.file, 200)}, line ${+m.line})` : ''));
   if (m.kind === 'outside') add(view.outside, text(m.text, 200).replace(/^\w+:\/\//, '').split(/[/ ]/)[0]);
   if (m.kind === 'link') { view.link = text(m.url, 2000); paintView() }
-  if (m.kind === 'pointed') {
+  if (m.kind === 'pointed' && $('point').getAttribute('aria-pressed') === 'true') { // only when the user asked for it
     pointing(false);
     if (m.none) return;
     if (points.length === 5) return fail('You can point at up to 5 things at a time.');
