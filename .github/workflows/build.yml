@@ -3,47 +3,34 @@ on: [push]
 permissions:
   contents: read
 jobs:
-  camera:
+  nasty:
+    strategy: { fail-fast: false, matrix: { fix: [without, with] } }
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod }
-      - run: go vet ./...
-      - run: go test -count=1 -v -timeout 200s -run "TestRealBrowserStaysHome" .
-        env: { PAIRWREN_REAL_PAGE: "1" }
-        timeout-minutes: 3
-      - run: go test -count=1 -v -timeout 200s -run "TestRealPage" .
-        env: { PAIRWREN_REAL_PAGE: "1" }
-        timeout-minutes: 5
-  window:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with: { go-version-file: go.mod }
-      - run: ./build.sh
-        shell: bash
+      - shell: bash
+        run: |
+          cp rig/diag_test.go zz_diag_test.go
+          if [ ${{ matrix.fix }} = without ]; then
+            sed -i "s/; sandbox allow-scripts allow-same-origin allow-forms allow-pointer-lock//" preview.go
+            sed -i "s/call(request, putState, 2)/_ = request/; s/^\tputState = 7.*//" camera_windows.go
+            grep -c sandbox preview.go || true; grep -n "_ = request" camera_windows.go
+          fi
+          go vet . && go test -c -o pairwren.test.exe .
       - shell: powershell
         run: |
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
-          $a = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
-          New-Item $a -Force | Out-Null
-          Set-ItemProperty $a -Name 'Pairwren.exe' -Value '--remote-debugging-port=0'
-          Get-Process msedge, chrome -ErrorAction SilentlyContinue | Stop-Process -Force
-          Rename-Item 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' msedge.off
-          Rename-Item 'C:\Program Files\Google\Chrome\Application\chrome.exe' chrome.off
-      - run: npm i --no-save --silent playwright-core@1.63.0
-        working-directory: rig
-      - run: node w3.js
-        working-directory: rig
-        env: { LOUD: "1" }
+          (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
+          $w = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "$pwd\rig\watch.ps1", "$pwd\seen", '75'
+          Start-Sleep 5
+          $env:DIAG_NASTY = '1'
+          .\pairwren.test.exe '-test.run' TestDiagNasty '-test.v' '-test.count=1' '-test.timeout=100s'
+          Wait-Process -Id $w.Id -Timeout 80
         timeout-minutes: 4
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rig
-          path: |
-            rig/run/*/shots
-            rig/run/*/*.log
-            rig/run/*/procs.txt
+          name: seen-${{ matrix.fix }}
+          path: seen

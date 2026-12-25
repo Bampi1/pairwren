@@ -59,6 +59,15 @@ func takePicture(page, out, profile string, flags []string) int {
 				call(controller, putIsVisible, 1) // or the page would not draw anything
 				call(controller, getView, uintptr(unsafe.Pointer(&view)))
 				call(view, addNavigationCompleted, then(loaded), uintptr(unsafe.Pointer(new(int64))))
+				call(view, addPermissionRequested, then(func(_ uintptr, request unsafe.Pointer) {
+					call(request, putState, 2) // no, because the question would show on the screen
+				}), uintptr(unsafe.Pointer(new(int64))))
+				call(view, addProcessFailed, then(func(_ uintptr, failure unsafe.Pointer) {
+					var kind int32
+					if call(failure, getKind, uintptr(unsafe.Pointer(&kind))); kind < 2 { // it is gone, and not only slow
+						os.Exit(8)
+					}
+				}), uintptr(unsafe.Pointer(new(int64))))
 				call(view, navigate, text("about:blank"))
 			}))
 		}))
@@ -104,7 +113,12 @@ const (
 
 	navigate               = 5 // of an ICoreWebView2
 	addNavigationCompleted = 15
+	addPermissionRequested = 23
+	addProcessFailed       = 25
 	callDevToolsMethod     = 36
+
+	putState = 7 // of an ICoreWebView2PermissionRequestedEventArgs
+	getKind  = 3 // of an ICoreWebView2ProcessFailedEventArgs
 )
 
 // call calls a method of an object.

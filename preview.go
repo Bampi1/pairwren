@@ -139,8 +139,8 @@ func (p *previews) policy(s *site) string {
 		from += " https://" + strings.Join(libraries, " https://")
 	}
 	policy := "default-src " + from + "; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors "
-	if s.check {
-		return policy + "'none'"
+	if s.check { // nobody is there to close another window, or to say where a download goes
+		return policy + "'none'; sandbox allow-scripts allow-same-origin allow-forms allow-pointer-lock"
 	}
 	return policy + p.app
 }
