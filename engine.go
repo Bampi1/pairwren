@@ -118,6 +118,7 @@ type Engine struct {
 	cancel   context.CancelFunc
 	finished chan struct{}
 	sessions map[string]string
+	briefed  map[string]string // the session in which each agent got the rules
 	dir      string
 	notes    map[string][]string           // what each agent has not been told yet
 	live     map[string]func(message) bool // agents that can be reached right now
@@ -147,7 +148,7 @@ type Engine struct {
 }
 
 func newEngine(r Runner) *Engine {
-	return &Engine{run: r, unseen: map[string][]string{}, meter: newMeter(), subs: map[chan struct{}]bool{}, sessions: map[string]string{},
+	return &Engine{run: r, unseen: map[string][]string{}, meter: newMeter(), subs: map[chan struct{}]bool{}, sessions: map[string]string{}, briefed: map[string]string{},
 		notes: map[string][]string{}, live: map[string]func(message) bool{}, typing: map[string]*Typing{}, attention: func() {}}
 }
 
