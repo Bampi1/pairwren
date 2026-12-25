@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"runtime"
 	"syscall"
@@ -20,6 +21,19 @@ func killTree(cmd *exec.Cmd) error { return syscall.Kill(-cmd.Process.Pid, sysca
 func shellOpen(string, string) error {
 	return errors.New("Pairwren can open this on Windows only. Nothing was opened.")
 }
+
+// browsers lists the programs that can take a picture of a page.
+func browsers() (found []string) {
+	for _, name := range []string{os.Getenv("PAIRWREN_CHROMIUM"), "chromium", "google-chrome"} {
+		if p, err := exec.LookPath(name); err == nil {
+			found = append(found, p)
+		}
+	}
+	return found
+}
+
+// takePicture is for a PC without such a program. See camera_windows.go.
+func takePicture(page, out, profile string, flags []string) int { return 1 }
 
 func pickFolder(string) (string, error) {
 	return "", errors.New("The folder picker works on Windows only. Type the folder's path instead.")

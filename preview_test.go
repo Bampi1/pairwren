@@ -3,15 +3,19 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"fmt"
 	"image/png"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -219,11 +223,131 @@ func TestPreviewAPI(t *testing.T) {
 	}
 }
 
-// Uses a real browser. Run with PAIRWREN_REAL_PAGE=1.
+// fakeBrowser takes its picture like a browser that is broken, that never gets
+// anywhere, that cannot reach the page, or that is fine.
+func fakeBrowser(name string, args []string) int {
+	name, page, out := strings.TrimSuffix(name, ".exe"), args[len(args)-1], ""
+	for _, a := range args {
+		if s, ok := strings.CutPrefix(a, "--screenshot="); ok {
+			out = s
+		}
+	}
+	switch name {
+	case "broken":
+		return 3
+	case "hanging":
+		time.Sleep(time.Minute)
+	case "good":
+		u, _ := url.Parse(page)
+		r, _ := http.NewRequest("GET", "http://127.0.0.1:"+u.Port()+u.Path, nil)
+		r.Host = u.Host
+		if resp, err := http.DefaultClient.Do(r); err != nil || resp.StatusCode != 200 {
+			return 4
+		}
+	}
+	os.WriteFile(out, []byte("picture by "+name), 0o600)
+	return 0
+}
+
+func TestNextBrowser(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"index.html": "hi"})
+	lower(t, &startTime, 3*time.Second)
+	p := startPreviews(t)
+	p.browsers = copies(t, "broken", "hanging", "blind", "good")
+	names := func() (out string) {
+		for _, b := range p.browsers {
+			out += strings.TrimSuffix(filepath.Base(b), ".exe") + " "
+		}
+		return out
+	}
+	for try := range 2 {
+		wasted := p.wasted
+		png, found, err := p.photograph(bg, dir, "index.html")
+		if string(png) != "picture by good" || found != nil || err != nil {
+			t.Fatalf("%q %v %v", png, found, err)
+		}
+		if try == 1 && p.wasted != wasted {
+			t.Error("it tried those that do not work again")
+		}
+	}
+	if names() != "good broken hanging blind " || p.wasted < startTime {
+		t.Error(names(), p.wasted)
+	}
+
+	// None of them works.
+	p.browsers = []string{p.browsers[1], p.browsers[3]}
+	png, _, err := p.photograph(bg, dir, "index.html")
+	if png != nil || err == nil || err.Error() != "broken did not open the page (exit status 3)\nblind did not open the page" {
+		t.Fatalf("%q", err)
+	}
+	// They do not get to hold up the work for ever.
+	lower(t, &patience, 0)
+	wasted := p.wasted
+	if _, _, again := p.photograph(bg, dir, "index.html"); again == nil || again.Error() != err.Error() || p.wasted != wasted {
+		t.Errorf("%q", again)
+	}
+	p = startPreviews(t)
+	p.browsers = []string{}
+	if _, _, err := p.photograph(bg, dir, "index.html"); err == nil || err.Error() != "No browser was found that can take one" {
+		t.Error(err)
+	}
+	ctx, cancel := context.WithCancel(bg)
+	cancel()
+	p.browsers = copies(t, "good")
+	if _, _, err := p.photograph(ctx, dir, "index.html"); err == nil || p.wasted != 0 {
+		t.Error("stopped, but", err, p.wasted)
+	}
+}
+
+// Uses the real browsers. Run with PAIRWREN_REAL_PAGE=1.
 func TestRealPage(t *testing.T) {
 	if os.Getenv("PAIRWREN_REAL_PAGE") == "" {
 		t.Skip("set PAIRWREN_REAL_PAGE to run")
 	}
+	for _, browser := range browsers() {
+		t.Run(filepath.Base(browser), func(t *testing.T) { realPages(t, browser) })
+	}
+}
+
+// The preview's own rules keep a page from the network, and so does the browser
+// without them.
+func TestRealBrowserStaysHome(t *testing.T) {
+	if os.Getenv("PAIRWREN_REAL_PAGE") == "" {
+		t.Skip("set PAIRWREN_REAL_PAGE to run")
+	}
+	for _, browser := range browsers() {
+		t.Run(filepath.Base(browser), func(t *testing.T) {
+			var mu sync.Mutex
+			hits := map[string]bool{}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				hits[r.URL.Path] = true
+				if r.URL.Path == "/page" {
+					fmt.Fprintf(w, `<script>for(const u of ['/own','http://127.0.0.1:%[1]s/number','http://localhost:%[1]s/local','http://other.localhost:%[1]s/other'])fetch(u,{mode:'no-cors'}).catch(()=>{})</script>`, r.Host[strings.LastIndex(r.Host, ":")+1:])
+				}
+			}))
+			defer srv.Close()
+			ctx, cancel := context.WithTimeout(bg, 90*time.Second) // the ways out take their time to fail
+			defer cancel()
+			tmp := t.TempDir()
+			out, profile := filepath.Join(tmp, "page.png"), filepath.Join(tmp, "profile")
+			cmd := browserCommand(ctx, browser, "our.localhost", strings.Replace(srv.URL, "127.0.0.1", "our.localhost", 1)+"/page", out, profile)
+			prepare(cmd)
+			cmd.Cancel = func() error { return killTree(cmd) }
+			err := cmd.Run()
+			mu.Lock()
+			defer mu.Unlock()
+			if _, no := os.Stat(out); no != nil || err != nil || !hits["/own"] || hits["/number"] || hits["/local"] || hits["/other"] {
+				t.Error(no, err, hits)
+			}
+			removeSoon(profile)
+		})
+	}
+}
+
+func realPages(t *testing.T, browser string) {
 	hits := make(chan string, 100)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits <- r.URL.Path }))
 	defer srv.Close()
@@ -242,9 +366,17 @@ document.querySelector('#nope').onclick=1
 		"talk.html":   `<!doctype html><script>alert(1);const a=confirm('x'),b=prompt('n','z');navigator.serviceWorker?.register('sw.js');document.title=a+b;if(a+b!=='truez')throw a+b</script>`,
 		"module.html": `<!doctype html><script type=module>import {x} from './m.js';if(x!==1)throw x</script>`,
 		"m.js":        "export const x=1",
-		"stuck.html":  `<!doctype html><script>addEventListener('load',()=>{for(;;);})</script>`,
+		"pushy.html": `<!doctype html><body><script>addEventListener('load',()=>{
+const link=o=>{const a=Object.assign(document.createElement('a'),o);document.body.append(a);a.click()},f=document.createElement('iframe');
+document.body.append(f);f.contentWindow.print();f.contentWindow.confirm('x');
+if(window.open('talk.html'))console.error('opened a window');link({href:'talk.html',target:'_blank'});
+link({href:'data:text/plain,x',download:'pairwren-test.txt'});
+navigator.geolocation?.getCurrentPosition(()=>console.error('knows the place'),()=>{});
+location.href='mailto:x@example.com'})</script>`,
+		"stuck.html": `<!doctype html><script>addEventListener('load',()=>{for(;;);})</script>`,
 	})
 	p := startPreviews(t)
+	p.browsers = []string{browser}
 	open := func(page string) ([]byte, view) {
 		start := time.Now()
 		data, found, err := p.photograph(bg, dir, page)
@@ -283,12 +415,16 @@ document.querySelector('#nope').onclick=1
 	if strings.Contains(all, "optional.png") || strings.Contains(all, "play()") || !slices.ContainsFunc(v.logged, func(s string) bool { return strings.Contains(s, `hm {"a":1}`) }) {
 		t.Errorf("%+v", v)
 	}
-	for _, page := range []string{"talk.html", "module.html"} {
-		if _, v := open(page); len(v.errors)+len(v.outside) > 0 {
+	for _, page := range []string{"talk.html", "module.html", "pushy.html"} {
+		if _, v := open(page); len(v.errors)+len(v.outside)+len(v.logged) > 0 {
 			t.Errorf("%s: %+v", page, v)
 		}
 	}
-	lower(t, &pageTime, 6*time.Second)
+	home, _ := os.UserHomeDir()
+	if _, err := os.Stat(filepath.Join(home, "Downloads", "pairwren-test.txt")); err == nil {
+		t.Error("the page saved a file")
+	}
+	lower(t, &pageTime, 8*time.Second)
 	if data, v := open("stuck.html"); data != nil || len(v.errors) != 1 || !strings.Contains(v.errors[0], "did not finish loading") {
 		t.Errorf("stuck: %d bytes, %+v", len(data), v)
 	}

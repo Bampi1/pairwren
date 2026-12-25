@@ -28,9 +28,10 @@ repeat until the reviewer approves or the review limit is reached. With **Plan
 before building** in **Settings**, they write and check a plan first.
 
 **Race:** both build their own version at the same time, each in its own copy of
-the project. You try them and pick one, and only then see whose it is. You can also
-say what both should improve. Your pick goes into the project, and the winner leads
-from there. Both do the whole job, so a race uses more of your limits than a build.
+the project, so your folder stays as it is for now. You try them and pick one, and
+only then see whose it is. You can also say what both should improve. Your pick goes
+into your folder, and the winner leads from there. Both do the whole job, so a race
+uses more of your limits than a build.
 
 ![Two versions of a countdown page side by side, with buttons to try and to pick each](docs/race.png)
 
@@ -49,8 +50,9 @@ Pages in the project run next to the chat, and follow the files as they change.
 - Projects that need a build step, such as React apps, show up once they are built.
 
 **The agents see it, too.** After a build that has a page, Pairwren opens it in a
-hidden Microsoft Edge. If the browser reports errors, the lead gets them and can fix
-them once. The reviewer gets a picture of the page, what the browser said and what changed.
+hidden browser: Edge, Chrome, or the one that Pairwren's own window runs in. If the
+browser reports errors, the lead gets them and can fix them once. The reviewer gets a
+picture of the page, what the browser said and what changed.
 
 ## Conversations
 
@@ -163,7 +165,7 @@ Install Go, then run `./build.sh` (in Git Bash on Windows). Run the tests with
 | `flow.go`, `steps.go`, `race.go` | Building and discussing, a single step of it, and races |
 | `agents.go`, `claude.go`, `codex.go` | Running each agent and reading its output |
 | `details.go`, `limits.go` | Each account's plan, models and usage |
-| `preview.go`, `look.go`, `ui/helper.js` | The preview, and checking pages in a browser |
+| `preview.go`, `look.go`, `camera_windows.go`, `ui/helper.js` | The preview, and checking pages in a browser |
 | `chats.go` | Saved conversations |
 | `diff.go`, `undo.go` | What a build changed, undo and redo |
 | `files.go`, `pictures.go` | Files and pictures to and from the agents |

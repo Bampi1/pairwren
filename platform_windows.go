@@ -48,6 +48,24 @@ func shellOpen(file, args string) error {
 
 func openBrowser(url string) { shellOpen(url, "") }
 
+// browsers lists the programs that can take a picture of a page, the best one
+// first. Not every PC has one of these two, so Pairwren itself comes last.
+func browsers() (found []string) {
+	for _, app := range []string{`Microsoft\Edge\Application\msedge.exe`, `Google\Chrome\Application\chrome.exe`} {
+		for _, base := range []string{"ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"} {
+			p := filepath.Join(os.Getenv(base), app)
+			if _, err := os.Stat(p); err == nil && filepath.IsAbs(p) {
+				found = append(found, p)
+				break
+			}
+		}
+	}
+	if self, err := os.Executable(); err == nil {
+		found = append(found, self)
+	}
+	return found
+}
+
 func pickFolder(current string) (string, error) {
 	opts := []zenity.Option{zenity.Directory(), zenity.Title("Choose a project folder")}
 	if current != "" {

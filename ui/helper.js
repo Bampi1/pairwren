@@ -60,6 +60,8 @@
     window.alert = window.print = () => {};
     window.confirm = () => true;
     window.prompt = (_, d) => d === undefined ? null : String(d);
+    // Nothing else on the PC may open by itself, such as the mail program.
+    if (window.navigation) navigation.addEventListener('navigate', e => { if (!/^(https?|blob|data|about):/.test(e.destination.url)) e.preventDefault() });
     return;
   }
 

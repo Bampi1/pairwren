@@ -10,9 +10,10 @@ import (
 	"time"
 )
 
-const version = "0.3.0"
+const version = "0.3.1"
 
 func main() {
+	playCamera(os.Args)
 	cfg, err := os.UserConfigDir()
 	if err != nil {
 		cfg = os.TempDir()

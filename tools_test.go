@@ -16,31 +16,43 @@ import (
 	"time"
 )
 
-// The test program also plays Claude Code and Codex: a copy of it with one of
-// their names acts like that tool, as far as Pairwren uses it.
+// The test program also plays Claude Code, Codex and some browsers: a copy of it
+// with one of their names acts like that tool, as far as Pairwren uses it.
 func TestMain(m *testing.M) {
+	playCamera(os.Args)
 	how := os.Getenv("PAIRWREN_FAKE")
 	switch strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe") {
 	case Claude:
 		os.Exit(fakeClaude(how))
 	case Codex:
 		os.Exit(fakeCodex(how))
+	case "broken", "hanging", "blind", "good":
+		os.Exit(fakeBrowser(filepath.Base(os.Args[0]), os.Args[1:]))
 	}
 	os.Exit(m.Run())
 }
 
 func fakeTools(t *testing.T, how string) {
 	t.Helper()
+	dir := filepath.Dir(copies(t, both...)[0])
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PAIRWREN_FAKE", how)
+}
+
+// copies makes copies of the test program with these names.
+func copies(t *testing.T, names ...string) (all []string) {
+	t.Helper()
 	dir := t.TempDir()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, a := range both {
-		to := filepath.Join(dir, a+filepath.Ext(self))
-		if filepath.Ext(self) != ".exe" {
-			to = filepath.Join(dir, a)
+	for _, name := range names {
+		to := filepath.Join(dir, name)
+		if filepath.Ext(self) == ".exe" {
+			to += ".exe"
 		}
+		all = append(all, to)
 		if os.Link(self, to) == nil {
 			continue
 		}
@@ -49,8 +61,7 @@ func fakeTools(t *testing.T, how string) {
 			t.Fatal("no copy of the test program")
 		}
 	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("PAIRWREN_FAKE", how)
+	return all
 }
 
 func lower(t *testing.T, v *time.Duration, to time.Duration) {

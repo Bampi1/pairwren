@@ -54,6 +54,10 @@ type previews struct {
 
 	mu    sync.Mutex
 	sites map[string]*site // by name
+
+	browsers []string      // what can take a picture, the best one first. See photograph
+	wasted   time.Duration // on those that could not
+	why      []string      // and what went wrong
 }
 
 // site is one folder.
@@ -135,8 +139,8 @@ func (p *previews) policy(s *site) string {
 		from += " https://" + strings.Join(libraries, " https://")
 	}
 	policy := "default-src " + from + "; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors "
-	if s.check {
-		return policy + "'none'"
+	if s.check { // nobody is there to close another window, or to say where a download goes
+		return policy + "'none'; sandbox allow-scripts allow-same-origin allow-forms allow-pointer-lock"
 	}
 	return policy + p.app
 }
@@ -185,6 +189,13 @@ func (s *site) report(f finding) {
 	if len(s.found) < 30 && !slices.Contains(s.found, f) {
 		s.found = append(s.found, f)
 	}
+}
+
+// asked reports whether a browser has opened one of its pages.
+func (s *site) asked() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.seen) > 0
 }
 
 func (s *site) findings() []finding {
