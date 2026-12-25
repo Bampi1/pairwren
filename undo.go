@@ -175,7 +175,11 @@ func (b *blobs) add(root *os.Root, p, hash string) error {
 		return errors.New("the file changed while it was read")
 	}
 	if err := os.Rename(out.Name(), b.path(hash)); err != nil {
-		return fmt.Errorf("%w: %w", errStore, err)
+		// In a race both agents can save the same contents at once. Windows then
+		// refuses the second one, but the contents are there.
+		if _, missing := os.Stat(b.path(hash)); missing != nil {
+			return fmt.Errorf("%w: %w", errStore, err)
+		}
 	}
 	return nil
 }

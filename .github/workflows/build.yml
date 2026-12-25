@@ -13,9 +13,10 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
       - name: Install both agents with the app's own commands
-        run: go test -v -count=1 -run "TestShellOpen|TestCodexInstaller|TestRealInstall|TestRealDetails|TestRealPage|Undo" .
+        run: go test -v -count=1 -run "TestShellOpen|TestCodexInstaller|TestRealInstall|TestRealCodex|TestRealDetails|TestRealPage|Undo" .
         env:
           PAIRWREN_REAL_INSTALL: "1"
+          PAIRWREN_REAL_CODEX: "1"
           PAIRWREN_REAL_DETAILS: "1"
           PAIRWREN_REAL_PAGE: "1"
           CODEX_NON_INTERACTIVE: "1"

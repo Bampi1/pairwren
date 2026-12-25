@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -313,6 +314,28 @@ func TestUndoStoreInsideProject(t *testing.T) {
 	build(t, u, dir, func() { write(t, dir, map[string]string{"a": "2"}) })
 	if pl := undoNow(t, u, dir); len(pl.Changes) != 1 {
 		t.Errorf("%+v", pl)
+	}
+}
+
+// Both agents in a race can save the same contents at the same moment.
+func TestUndoSameContentsAtOnce(t *testing.T) {
+	dir, store := t.TempDir(), &blobs{filepath.Join(t.TempDir(), "files")}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	for i := range 100 {
+		write(t, dir, map[string]string{"a": fmt.Sprint(i)})
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() {
+				if _, err := scan(bg, root, "", store); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
 	}
 }
 
