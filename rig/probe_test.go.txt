@@ -1,0 +1,117 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"image/png"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jchv/go-webview2/webviewloader"
+	"golang.org/x/sys/windows/registry"
+)
+
+// Which browsers can take a picture of a page here?
+func TestProbe(t *testing.T) {
+	v, err := webviewloader.GetInstalledVersion()
+	t.Logf("webview2 version %q %v", v, err)
+	for _, k := range []registry.Key{registry.LOCAL_MACHINE, registry.CURRENT_USER} {
+		for _, app := range []string{"msedge.exe", "chrome.exe", "brave.exe", "vivaldi.exe", "opera.exe", "msedgewebview2.exe"} {
+			if key, err := registry.OpenKey(k, `SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\`+app, registry.QUERY_VALUE); err == nil {
+				s, _, _ := key.GetStringValue("")
+				t.Logf("app path %v %s = %q", k == registry.LOCAL_MACHINE, app, s)
+				key.Close()
+			}
+		}
+		for _, p := range []string{`SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\ClientState\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}`, `SOFTWARE\Microsoft\EdgeUpdate\ClientState\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}`, `SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}`} {
+			if key, err := registry.OpenKey(k, p, registry.QUERY_VALUE); err == nil {
+				names, _ := key.ReadValueNames(0)
+				for _, n := range names {
+					s, _, _ := key.GetStringValue(n)
+					t.Logf("reg %v %s %s = %q", k == registry.LOCAL_MACHINE, p[len(p)-60:], n, s)
+				}
+				key.Close()
+			}
+		}
+	}
+	var exes []string
+	for _, g := range []string{
+		`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`,
+		`C:\Program Files*\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe`,
+		os.Getenv("LOCALAPPDATA") + `\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe`,
+		`C:\Windows\System32\Microsoft-Edge-WebView\msedgewebview2.exe`,
+		`C:\Windows\System32\Microsoft-Edge-WebView\*\msedgewebview2.exe`,
+		`C:\Program Files*\Microsoft\EdgeCore\*\msedge.exe`,
+		`C:\Program Files*\Google\Chrome\Application\chrome.exe`,
+		`C:\Program Files*\BraveSoftware\Brave-Browser\Application\brave.exe`,
+		os.Getenv("LOCALAPPDATA") + `\BraveSoftware\Brave-Browser\Application\brave.exe`,
+	} {
+		m, _ := filepath.Glob(g)
+		t.Log("glob ", g, m)
+		exes = append(exes, m...)
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "a.html"), []byte(`<!doctype html><body style="margin:0;background:#ff0000"><canvas id=c width=1280 height=800></canvas><script>
+const g=c.getContext('webgl');(function f(){g.clearColor(0,0,1,1);g.clear(g.COLOR_BUFFER_BIT);requestAnimationFrame(f)})();setTimeout(()=>{nothere()},1000)</script>`), 0o600)
+	os.WriteFile(filepath.Join(dir, "stuck.html"), []byte(`<!doctype html><script>addEventListener('load',()=>{for(;;);})</script>`), 0o600)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := newPreviews(ln, "http://127.0.0.1:1")
+	go http.Serve(ln, p)
+	shoot := func(exe, page string, extra ...string) string {
+		tmp := t.TempDir()
+		s := p.add(dir, true)
+		defer p.remove(s)
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		out := filepath.Join(tmp, "page.png")
+		args := append(extra, browserArgs(filepath.Join(tmp, "profile"), out, s.name+".localhost", p.url(s, page))...)
+		cmd := exec.CommandContext(ctx, exe, args...)
+		prepare(cmd)
+		cmd.Cancel = func() error { return killTree(cmd) }
+		cmd.WaitDelay = 2 * time.Second
+		var said bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &said, &said
+		start := time.Now()
+		runErr := cmd.Run()
+		took := time.Since(start).Round(time.Millisecond)
+		what := "no picture"
+		if raw, err := os.ReadFile(out); err == nil {
+			what = fmt.Sprintf("%d bytes", len(raw))
+			if img, err := png.Decode(bytes.NewReader(raw)); err == nil {
+				what += fmt.Sprint(" ", img.Bounds().Dx(), "x", img.Bounds().Dy(), " ", img.At(640, 300))
+			}
+		}
+		text := strings.TrimSpace(said.String())
+		if len(text) > 700 {
+			text = text[:700]
+		}
+		s.mu.Lock()
+		seen := len(s.seen)
+		s.mu.Unlock()
+		return fmt.Sprintf("%v: %s, err %v, asked %d, found %+v\n%s", took, what, runErr, seen, s.findings(), text)
+	}
+	for _, exe := range exes {
+		t.Log("=== ", exe)
+		t.Log("plain: ", shoot(exe, "a.html"))
+		t.Log("again: ", shoot(exe, "a.html", "--do-not-de-elevate"))
+		t.Log("stuck: ", shoot(exe, "stuck.html"))
+	}
+	who, _ := exec.Command("whoami", "/groups").CombinedOutput()
+	for _, l := range strings.Split(string(who), "\n") {
+		if strings.Contains(l, "Mandatory") {
+			t.Log(l)
+		}
+	}
+	uac, _ := exec.Command("reg", "query", `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`, "/v", "EnableLUA").CombinedOutput()
+	t.Log(string(uac))
+}

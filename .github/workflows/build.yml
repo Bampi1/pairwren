@@ -3,52 +3,16 @@ on: [push]
 permissions:
   contents: read
 jobs:
-  window:
+  probe:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod }
-      - run: ./build.sh
-        shell: bash
       - shell: powershell
-        run: |
-          Set-DisplayResolution -Width 1920 -Height 1080 -Force
-          $k = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
-          "WebView2 before: $((Get-ItemProperty $k -ErrorAction SilentlyContinue).pv)"
-          if (-not (Test-Path $k)) {
-            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile setup.exe
-            Start-Process .\setup.exe -ArgumentList '/silent', '/install' -Wait
-          }
-          "WebView2 now: $((Get-ItemProperty $k -ErrorAction SilentlyContinue).pv)"
-          [Environment]::OSVersion.VersionString
-          $a = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
-          New-Item $a -Force | Out-Null
-          Set-ItemProperty $a -Name 'Pairwren.exe' -Value '--remote-debugging-port=0'
-      - run: npm i --no-save --silent playwright-core@1.63.0
-        working-directory: rig
-      - run: node w1.js
-        working-directory: rig
-        env: { LOUD: "1" }
+        run: choco install brave -y --no-progress | Select-Object -Last 5
         timeout-minutes: 4
-      - if: always()
-        shell: bash
-        working-directory: rig
-        env: { LOUD: "1" }
-        timeout-minutes: 3
-        run: node w2.js
-      - if: always()
-        shell: bash
-        working-directory: rig
-        timeout-minutes: 5
-        run: |
-          for t in t1 t2 t3; do node $t.js > $t.log 2>&1 & done; wait
-          for t in t4 t5 t6 t7; do node $t.js > $t.log 2>&1 & done; wait
-          cat t?.log
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: rig
-          path: |
-            rig/run/*/shots
-            rig/run/*/*.log
+        continue-on-error: true
+      - shell: bash
+        run: cp rig/probe_test.go.txt probe_windows_test.go && go test -count=1 -v -run '^TestProbe$' .
+        timeout-minutes: 8
