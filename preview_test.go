@@ -301,11 +301,17 @@ func TestNextBrowser(t *testing.T) {
 	}
 }
 
-// Uses a real browser. Run with PAIRWREN_REAL_PAGE=1.
+// Uses the real browsers. Run with PAIRWREN_REAL_PAGE=1.
 func TestRealPage(t *testing.T) {
 	if os.Getenv("PAIRWREN_REAL_PAGE") == "" {
 		t.Skip("set PAIRWREN_REAL_PAGE to run")
 	}
+	for _, browser := range browsers() {
+		t.Run(filepath.Base(browser), func(t *testing.T) { realPages(t, browser) })
+	}
+}
+
+func realPages(t *testing.T, browser string) {
 	hits := make(chan string, 100)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits <- r.URL.Path }))
 	defer srv.Close()
@@ -327,6 +333,7 @@ document.querySelector('#nope').onclick=1
 		"stuck.html":  `<!doctype html><script>addEventListener('load',()=>{for(;;);})</script>`,
 	})
 	p := startPreviews(t)
+	p.browsers = []string{browser}
 	open := func(page string) ([]byte, view) {
 		start := time.Now()
 		data, found, err := p.photograph(bg, dir, page)
@@ -370,7 +377,7 @@ document.querySelector('#nope').onclick=1
 			t.Errorf("%s: %+v", page, v)
 		}
 	}
-	lower(t, &pageTime, 6*time.Second)
+	lower(t, &pageTime, 8*time.Second)
 	if data, v := open("stuck.html"); data != nil || len(v.errors) != 1 || !strings.Contains(v.errors[0], "did not finish loading") {
 		t.Errorf("stuck: %d bytes, %+v", len(data), v)
 	}

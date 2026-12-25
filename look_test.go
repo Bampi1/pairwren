@@ -282,7 +282,7 @@ func TestPageWithoutPicture(t *testing.T) {
 		if shown.Page != "game.html" || shown.Text != "game.html" || shown.Pictures != nil || shown.Errors != nil || shown.Why == "" || camera != nil && shown.Why != "msedge made no picture\nbrave made no picture" {
 			t.Errorf("%s: %+v", name, shown)
 		}
-		if p := r.turns[1].Prompt; !strings.Contains(p, "Pairwren could not try game.html in a browser on this PC") || strings.Contains(p, "reported no errors") || strings.Contains(p, "picture of it") || len(r.turns[1].Pictures) > 0 {
+		if p := r.turns[1].Prompt; !strings.Contains(p, "Pairwren could not try game.html in a browser on this PC") || strings.Contains(p, "reported no errors") || strings.Contains(p, "comes with this message") || len(r.turns[1].Pictures) > 0 {
 			t.Errorf("%s: %s", name, p)
 		}
 

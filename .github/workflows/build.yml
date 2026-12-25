@@ -3,16 +3,12 @@ on: [push]
 permissions:
   contents: read
 jobs:
-  probe:
+  camera:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod }
-      - shell: powershell
-        run: choco install brave -y --no-progress | Select-Object -Last 5
-        timeout-minutes: 4
-        continue-on-error: true
-      - shell: bash
-        run: cp rig/probe_test.go.txt probe_windows_test.go && go test -count=1 -v -run '^TestProbe$' .
-        timeout-minutes: 8
+      - run: go test -count=1 -v -timeout 200s -run "TestRealPage|NextBrowser|WithoutPicture|StuckPageInRace" .
+        env: { PAIRWREN_REAL_PAGE: "1" }
+        timeout-minutes: 5

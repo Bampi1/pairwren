@@ -19,6 +19,7 @@ import (
 // The test program also plays Claude Code, Codex and some browsers: a copy of it
 // with one of their names acts like that tool, as far as Pairwren uses it.
 func TestMain(m *testing.M) {
+	playCamera(os.Args)
 	how := os.Getenv("PAIRWREN_FAKE")
 	switch strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe") {
 	case Claude:

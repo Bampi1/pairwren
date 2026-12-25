@@ -23,7 +23,8 @@ type view struct {
 	why     string   // no browser could open it here, and this is why
 }
 
-func browserArgs(profile, out, host, page string) []string {
+// browserFlags are for each browser that takes a picture.
+func browserFlags(host string) []string {
 	// The only ways out of this browser are our own server and the libraries, so
 	// a page that nobody has looked at cannot send anything from the project out.
 	rules, bypass := "MAP * ~NOTFOUND", "<-loopback>"
@@ -32,14 +33,42 @@ func browserArgs(profile, out, host, page string) []string {
 		bypass += ";" + h
 	}
 	return []string{
-		"--headless", "--screenshot=" + out, "--window-size=1280,800", "--hide-scrollbars",
-		"--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--disable-extensions",
-		"--do-not-de-elevate", // or it starts again on its own if Pairwren runs as administrator
+		"--hide-scrollbars", "--no-first-run", "--disable-extensions",
 		// Drawn by the processor, which works on every PC. The last one allows that for 3D.
 		"--disable-gpu", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
 		"--host-resolver-rules=" + rules, "--proxy-server=127.0.0.1:9", "--proxy-bypass-list=" + bypass,
 		"--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-background-networking", "--mute-audio",
-		"--virtual-time-budget=4000", page,
+	}
+}
+
+// browserCommand is how a browser takes a picture of a page.
+func browserCommand(ctx context.Context, browser, host, page, out, profile string) *exec.Cmd {
+	flags := browserFlags(host)
+	if self, err := os.Executable(); err == nil && self == browser {
+		cmd := exec.CommandContext(ctx, browser, pictureArg, page, out, profile)
+		// It gives these to WebView2, which must not stop drawing because nobody can see it.
+		flags = append(flags, "--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding")
+		for i, f := range flags {
+			if strings.Contains(f, " ") {
+				flags[i] = `"` + f + `"`
+			}
+		}
+		cmd.Env = append(os.Environ(), "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="+strings.Join(flags, " "))
+		return cmd
+	}
+	return exec.CommandContext(ctx, browser, append([]string{
+		"--headless", "--screenshot=" + out, "--window-size=1280,800", "--virtual-time-budget=4000", "--user-data-dir=" + profile, "--no-default-browser-check",
+		"--do-not-de-elevate", // or it starts again on its own if Pairwren runs as administrator
+	}, append(flags, page)...)...)
+}
+
+// pictureArg makes Pairwren take a picture instead of opening its window.
+const pictureArg = "--picture"
+
+// playCamera does that, if it was started for it.
+func playCamera(args []string) {
+	if len(args) == 5 && args[1] == pictureArg {
+		os.Exit(takePicture(args[2], args[3], args[4]))
 	}
 }
 
@@ -99,7 +128,11 @@ func (p *previews) shoot(ctx context.Context, browser, dir, page string) ([]byte
 	if err != nil {
 		return nil, nil, err
 	}
-	defer os.RemoveAll(tmp)
+	defer func() {
+		if os.RemoveAll(tmp) != nil {
+			go removeSoon(tmp)
+		}
+	}()
 	s := p.add(dir, true)
 	defer p.remove(s)
 	ctx, cancel := context.WithTimeout(ctx, pageTime)
@@ -111,7 +144,7 @@ func (p *previews) shoot(ctx context.Context, browser, dir, page string) ([]byte
 	})
 	defer late.Stop()
 	out := filepath.Join(tmp, "page.png")
-	cmd := exec.CommandContext(ctx, browser, browserArgs(filepath.Join(tmp, "profile"), out, s.name+".localhost", p.url(s, page))...)
+	cmd := browserCommand(ctx, browser, s.name+".localhost", p.url(s, page), out, filepath.Join(tmp, "profile"))
 	prepare(cmd)
 	cmd.Cancel = func() error { return killTree(cmd) }
 	cmd.WaitDelay = 2 * time.Second
@@ -131,6 +164,16 @@ func (p *previews) shoot(ctx context.Context, browser, dir, page string) ([]byte
 		failed += " (" + runErr.Error() + ")"
 	}
 	return nil, nil, badBrowser(strings.TrimSuffix(filepath.Base(browser), ".exe") + " " + failed)
+}
+
+// removeSoon removes a folder that a browser may still be letting go of.
+func removeSoon(dir string) {
+	for range 40 {
+		time.Sleep(250 * time.Millisecond)
+		if os.RemoveAll(dir) == nil {
+			return
+		}
+	}
 }
 
 func viewOf(page string, found []finding) view {
