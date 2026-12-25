@@ -10,71 +10,41 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/jchv/go-webview2/webviewloader"
-	"golang.org/x/sys/windows/registry"
 )
 
-// Which browsers can take a picture of a page here?
+// Which options make Brave and the WebView2 program take a picture?
 func TestProbe(t *testing.T) {
-	v, err := webviewloader.GetInstalledVersion()
-	t.Logf("webview2 version %q %v", v, err)
-	for _, k := range []registry.Key{registry.LOCAL_MACHINE, registry.CURRENT_USER} {
-		for _, app := range []string{"msedge.exe", "chrome.exe", "brave.exe", "vivaldi.exe", "opera.exe", "msedgewebview2.exe"} {
-			if key, err := registry.OpenKey(k, `SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\`+app, registry.QUERY_VALUE); err == nil {
-				s, _, _ := key.GetStringValue("")
-				t.Logf("app path %v %s = %q", k == registry.LOCAL_MACHINE, app, s)
-				key.Close()
-			}
-		}
-		for _, p := range []string{`SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\ClientState\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}`, `SOFTWARE\Microsoft\EdgeUpdate\ClientState\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}`, `SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}`} {
-			if key, err := registry.OpenKey(k, p, registry.QUERY_VALUE); err == nil {
-				names, _ := key.ReadValueNames(0)
-				for _, n := range names {
-					s, _, _ := key.GetStringValue(n)
-					t.Logf("reg %v %s %s = %q", k == registry.LOCAL_MACHINE, p[len(p)-60:], n, s)
-				}
-				key.Close()
-			}
-		}
-	}
-	var exes []string
-	for _, g := range []string{
-		`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`,
-		`C:\Program Files*\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe`,
-		os.Getenv("LOCALAPPDATA") + `\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe`,
-		`C:\Windows\System32\Microsoft-Edge-WebView\msedgewebview2.exe`,
-		`C:\Windows\System32\Microsoft-Edge-WebView\*\msedgewebview2.exe`,
-		`C:\Program Files*\Microsoft\EdgeCore\*\msedge.exe`,
-		`C:\Program Files*\Google\Chrome\Application\chrome.exe`,
-		`C:\Program Files*\BraveSoftware\Brave-Browser\Application\brave.exe`,
-		os.Getenv("LOCALAPPDATA") + `\BraveSoftware\Brave-Browser\Application\brave.exe`,
-	} {
-		m, _ := filepath.Glob(g)
-		t.Log("glob ", g, m)
-		exes = append(exes, m...)
-	}
+	v, _ := webviewloader.GetInstalledVersion()
+	brave := os.Getenv("LOCALAPPDATA") + `\BraveSoftware\Brave-Browser\Application\brave.exe`
+	wv := `C:\Program Files (x86)\Microsoft\EdgeWebView\Application\` + v + `\msedgewebview2.exe`
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "a.html"), []byte(`<!doctype html><body style="margin:0;background:#ff0000"><canvas id=c width=1280 height=800></canvas><script>
 const g=c.getContext('webgl');(function f(){g.clearColor(0,0,1,1);g.clear(g.COLOR_BUFFER_BIT);requestAnimationFrame(f)})();setTimeout(()=>{nothere()},1000)</script>`), 0o600)
-	os.WriteFile(filepath.Join(dir, "stuck.html"), []byte(`<!doctype html><script>addEventListener('load',()=>{for(;;);})</script>`), 0o600)
+	os.WriteFile(filepath.Join(dir, "plain.html"), []byte(`<!doctype html><body style="margin:0;background:#0000ff">hi`), 0o600)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := newPreviews(ln, "http://127.0.0.1:1")
 	go http.Serve(ln, p)
-	shoot := func(exe, page string, extra ...string) string {
-		tmp := t.TempDir()
+	shoot := func(exe, page string, change func(args []string, out, profile string) []string) string {
+		tmp, _ := os.MkdirTemp("", "probe")
 		s := p.add(dir, true)
 		defer p.remove(s)
-		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 14*time.Second)
 		defer cancel()
-		out := filepath.Join(tmp, "page.png")
-		args := append(extra, browserArgs(filepath.Join(tmp, "profile"), out, s.name+".localhost", p.url(s, page))...)
+		out, profile := filepath.Join(tmp, "page.png"), filepath.Join(tmp, "profile")
+		args := browserArgs(profile, out, s.name+".localhost", p.url(s, page))
+		if change != nil {
+			args = change(args, out, profile)
+		}
 		cmd := exec.CommandContext(ctx, exe, args...)
 		prepare(cmd)
 		cmd.Cancel = func() error { return killTree(cmd) }
@@ -92,26 +62,76 @@ const g=c.getContext('webgl');(function f(){g.clearColor(0,0,1,1);g.clear(g.COLO
 			}
 		}
 		text := strings.TrimSpace(said.String())
-		if len(text) > 700 {
-			text = text[:700]
+		if len(text) > 500 {
+			text = text[:500]
 		}
 		s.mu.Lock()
 		seen := len(s.seen)
 		s.mu.Unlock()
-		return fmt.Sprintf("%v: %s, err %v, asked %d, found %+v\n%s", took, what, runErr, seen, s.findings(), text)
+		return fmt.Sprintf("%v: %s, err %v, asked %d, found %d %s", took, what, runErr, seen, len(s.findings()), text)
 	}
-	for _, exe := range exes {
-		t.Log("=== ", exe)
-		t.Log("plain: ", shoot(exe, "a.html"))
-		t.Log("again: ", shoot(exe, "a.html", "--do-not-de-elevate"))
-		t.Log("stuck: ", shoot(exe, "stuck.html"))
-	}
-	who, _ := exec.Command("whoami", "/groups").CombinedOutput()
-	for _, l := range strings.Split(string(who), "\n") {
-		if strings.Contains(l, "Mandatory") {
-			t.Log(l)
+	without := func(parts ...string) func([]string, string, string) []string {
+		return func(args []string, _, _ string) []string {
+			return slices.DeleteFunc(slices.Clone(args), func(a string) bool {
+				return slices.ContainsFunc(parts, func(x string) bool { return strings.HasPrefix(a, x) })
+			})
 		}
 	}
-	uac, _ := exec.Command("reg", "query", `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`, "/v", "EnableLUA").CombinedOutput()
-	t.Log(string(uac))
+	first := func(extra ...string) func([]string, string, string) []string {
+		return func(args []string, _, _ string) []string { return append(slices.Clone(extra), args...) }
+	}
+	type run struct {
+		name, exe, page string
+		change          func([]string, string, string) []string
+	}
+	runs := []run{
+		{"brave plain page", brave, "plain.html", nil},
+		{"brave without virtual time", brave, "a.html", without("--virtual-time")},
+		{"brave with timeout", brave, "a.html", func(a []string, o, f string) []string {
+			return append([]string{"--timeout=4000"}, without("--virtual-time")(a, o, f)...)
+		}},
+		{"brave without proxy", brave, "a.html", without("--proxy", "--host-resolver")},
+		{"brave without gpu flags", brave, "a.html", without("--disable-gpu", "--use-angle", "--enable-unsafe")},
+		{"brave headless=old", brave, "a.html", func(a []string, _, _ string) []string {
+			a = slices.Clone(a)
+			a[0] = "--headless=old"
+			return a
+		}},
+		{"brave no extensions flag", brave, "a.html", without("--disable-extensions")},
+		{"brave few flags", brave, "a.html", func(a []string, o, f string) []string {
+			return []string{"--headless", "--screenshot=" + o, "--user-data-dir=" + f, a[len(a)-1]}
+		}},
+		{"brave few flags, no profile", brave, "a.html", func(a []string, o, f string) []string {
+			return []string{"--headless", "--screenshot=" + o, a[len(a)-1]}
+		}},
+		{"brave quiet", brave, "a.html", first("--disable-brave-extension", "--disable-component-update", "--disable-brave-update", "--disable-sync", "--no-pings", "--disable-features=BraveRewards,BraveWallet")},
+		{"webview nothing", wv, "a.html", func(a []string, o, f string) []string { return nil }},
+		{"webview embedded", wv, "a.html", first("--embedded-browser-webview=1")},
+		{"webview embedded and name", wv, "a.html", first("--embedded-browser-webview=1", "--webview-exe-name=Pairwren.exe", "--webview-exe-version=0.3.1", "--noerrdialogs", "--embedded-browser-webview-dpi-awareness=2")},
+		{"webview with pipe", wv, "a.html", first("--embedded-browser-webview=1", "--webview-exe-name=Pairwren.exe", "--webview-exe-version=0.3.1", "--mojo-named-platform-channel-pipe=1.2.3")},
+		{"webview embedded, few flags", wv, "a.html", func(a []string, o, f string) []string {
+			return []string{"--embedded-browser-webview=1", "--headless", "--screenshot=" + o, "--user-data-dir=" + f, a[len(a)-1]}
+		}},
+		{"webview few flags", wv, "a.html", func(a []string, o, f string) []string {
+			return []string{"--headless", "--screenshot=" + o, "--user-data-dir=" + f, a[len(a)-1]}
+		}},
+		{"webview only headless", wv, "a.html", func(a []string, o, f string) []string { return []string{"--headless"} }},
+		{"webview print", wv, "a.html", func(a []string, o, f string) []string {
+			return []string{"--headless", "--dump-dom", "--user-data-dir=" + f, a[len(a)-1]}
+		}},
+	}
+	out := make([]string, len(runs))
+	var wg sync.WaitGroup
+	gate := make(chan struct{}, 3)
+	for i, r := range runs {
+		wg.Go(func() {
+			gate <- struct{}{}
+			defer func() { <-gate }()
+			out[i] = shoot(r.exe, r.page, r.change)
+		})
+	}
+	wg.Wait()
+	for i, r := range runs {
+		t.Logf("%-30s %s", r.name, out[i])
+	}
 }

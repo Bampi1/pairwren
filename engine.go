@@ -93,8 +93,9 @@ type Event struct {
 	Pictures []string `json:"pictures,omitempty"` // ids
 	Files    []string `json:"files,omitempty"`    // paths in the project
 	Points   []string `json:"points,omitempty"`   // what the user pointed at
-	Page     string   `json:"page,omitempty"`     // for "picture": the page it shows
+	Page     string   `json:"page,omitempty"`     // for "picture": the page it shows. For "picked": the page to show
 	Errors   []string `json:"errors,omitempty"`   // what the browser said about that page
+	Why      string   `json:"why,omitempty"`      // or why no browser could open it here
 	Limit    *Limit   `json:"limit,omitempty"`
 	Pause    bool     `json:"pause,omitempty"`    // for "ask": Pairwren asks, because of the limit
 	Build    string   `json:"build,omitempty"`    // for "runEnd": the build that can be undone

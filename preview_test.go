@@ -3,13 +3,17 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"fmt"
 	"image/png"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -216,6 +220,84 @@ func TestPreviewAPI(t *testing.T) {
 		if err := s.open(page, "", ""); err == nil || !strings.Contains(err.Error(), "no longer") {
 			t.Errorf("%s: %v", page, err)
 		}
+	}
+}
+
+// fakeBrowser takes its picture like a browser that is broken, that never gets
+// anywhere, that cannot reach the page, or that is fine.
+func fakeBrowser(name string, args []string) int {
+	name, page, out := strings.TrimSuffix(name, ".exe"), args[len(args)-1], ""
+	for _, a := range args {
+		if s, ok := strings.CutPrefix(a, "--screenshot="); ok {
+			out = s
+		}
+	}
+	switch name {
+	case "broken":
+		return 3
+	case "hanging":
+		time.Sleep(time.Minute)
+	case "good":
+		u, _ := url.Parse(page)
+		r, _ := http.NewRequest("GET", "http://127.0.0.1:"+u.Port()+u.Path, nil)
+		r.Host = u.Host
+		if resp, err := http.DefaultClient.Do(r); err != nil || resp.StatusCode != 200 {
+			return 4
+		}
+	}
+	os.WriteFile(out, []byte("picture by "+name), 0o600)
+	return 0
+}
+
+func TestNextBrowser(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"index.html": "hi"})
+	lower(t, &startTime, time.Second)
+	p := startPreviews(t)
+	p.browsers = copies(t, "broken", "hanging", "blind", "good")
+	names := func() (out string) {
+		for _, b := range p.browsers {
+			out += strings.TrimSuffix(filepath.Base(b), ".exe") + " "
+		}
+		return out
+	}
+	for try := range 2 {
+		start := time.Now()
+		png, found, err := p.photograph(bg, dir, "index.html")
+		if string(png) != "picture by good" || found != nil || err != nil {
+			t.Fatalf("%q %v %v", png, found, err)
+		}
+		if took := time.Since(start); try == 1 && took > 900*time.Millisecond {
+			t.Errorf("it tried those that do not work again, for %v", took)
+		}
+	}
+	if names() != "good broken hanging blind " || p.wasted < time.Second {
+		t.Error(names(), p.wasted)
+	}
+
+	// None of them works.
+	p.browsers = p.browsers[1:]
+	want := "broken did not open the page (exit status 3)\nhanging did not open the page (.*)\nblind did not open the page"
+	png, _, err := p.photograph(bg, dir, "index.html")
+	if ok, _ := regexp.MatchString("^"+strings.ReplaceAll(strings.ReplaceAll(want, "(", `\(`), ")", `\)`)+"$", fmt.Sprint(err)); !ok || png != nil {
+		t.Errorf("%q", err)
+	}
+	// They do not get to hold up the work for ever.
+	lower(t, &patience, 0)
+	start := time.Now()
+	if _, _, again := p.photograph(bg, dir, "index.html"); again == nil || again.Error() != err.Error() || time.Since(start) > 500*time.Millisecond {
+		t.Errorf("%q after %v", again, time.Since(start))
+	}
+	p = startPreviews(t)
+	p.browsers = []string{}
+	if _, _, err := p.photograph(bg, dir, "index.html"); err == nil || err.Error() != "No browser was found that can take one" {
+		t.Error(err)
+	}
+	ctx, cancel := context.WithCancel(bg)
+	cancel()
+	p.browsers = copies(t, "good")
+	if _, _, err := p.photograph(ctx, dir, "index.html"); err == nil || p.wasted != 0 {
+		t.Error("stopped, but", err, p.wasted)
 	}
 }
 

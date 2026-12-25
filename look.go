@@ -20,6 +20,7 @@ type view struct {
 	errors  []string // what is wrong with the page
 	logged  []string // what else the browser said
 	outside []string // what it could not load from the internet
+	why     string   // no browser could open it here, and this is why
 }
 
 func browserArgs(profile, out, host, page string) []string {
@@ -33,6 +34,7 @@ func browserArgs(profile, out, host, page string) []string {
 	return []string{
 		"--headless", "--screenshot=" + out, "--window-size=1280,800", "--hide-scrollbars",
 		"--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--disable-extensions",
+		"--do-not-de-elevate", // or it starts again on its own if Pairwren runs as administrator
 		// Drawn by the processor, which works on every PC. The last one allows that for 3D.
 		"--disable-gpu", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
 		"--host-resolver-rules=" + rules, "--proxy-server=127.0.0.1:9", "--proxy-bypass-list=" + bypass,
@@ -42,17 +44,57 @@ func browserArgs(profile, out, host, page string) []string {
 }
 
 var (
-	errNoPicture = errors.New("the browser could not take a picture")
-	pageTime     = 40 * time.Second // to load, before it counts as stuck. Tests lower it
+	errNoPicture = errors.New("there is no picture of the page")
+	pageTime     = 40 * time.Second // to load, before a page counts as stuck. Tests lower it
+	startTime    = 30 * time.Second // for a browser to start
+	patience     = time.Minute      // with browsers that do not work, until the app closes
 )
 
+// badBrowser is a failure of the browser and not of the page, so another browser
+// may do better.
+type badBrowser string
+
+func (b badBrowser) Error() string { return string(b) }
+
 // photograph opens a page of a project in a hidden browser. It returns a picture
-// of it, and what the browser reported in the first few seconds.
+// of it, and what the browser reported in the first few seconds. A browser can be
+// missing, blocked or broken, so the next one gets a try when one fails.
 func (p *previews) photograph(ctx context.Context, dir, page string) ([]byte, []finding, error) {
-	browser := findBrowser()
-	if browser == "" {
-		return nil, nil, errors.New("Microsoft Edge was not found")
+	p.mu.Lock()
+	if p.browsers == nil {
+		p.browsers = browsers()
 	}
+	try, why := slices.Clone(p.browsers), p.why
+	if p.wasted > patience {
+		try = nil
+	}
+	p.mu.Unlock()
+	if len(try) > 0 {
+		why = nil
+	}
+	for _, browser := range try {
+		start := time.Now()
+		png, found, err := p.shoot(ctx, browser, dir, page)
+		if bad := badBrowser(""); !errors.As(err, &bad) || ctx.Err() != nil {
+			return png, found, err
+		}
+		why = append(why, err.Error())
+		p.mu.Lock()
+		p.wasted += time.Since(start)
+		if i := slices.Index(p.browsers, browser); i >= 0 { // the next picture starts with another one
+			p.browsers = append(slices.Delete(p.browsers, i, i+1), browser)
+		}
+		p.why = why
+		p.mu.Unlock()
+	}
+	if why == nil {
+		why = []string{"No browser was found that can take one"}
+	}
+	return nil, nil, errors.New(strings.Join(why, "\n"))
+}
+
+// shoot does it with this browser.
+func (p *previews) shoot(ctx context.Context, browser, dir, page string) ([]byte, []finding, error) {
 	tmp, err := os.MkdirTemp("", "pairwren-page-")
 	if err != nil {
 		return nil, nil, err
@@ -62,6 +104,12 @@ func (p *previews) photograph(ctx context.Context, dir, page string) ([]byte, []
 	defer p.remove(s)
 	ctx, cancel := context.WithTimeout(ctx, pageTime)
 	defer cancel()
+	late := time.AfterFunc(startTime, func() {
+		if !s.asked() {
+			cancel()
+		}
+	})
+	defer late.Stop()
 	out := filepath.Join(tmp, "page.png")
 	cmd := exec.CommandContext(ctx, browser, browserArgs(filepath.Join(tmp, "profile"), out, s.name+".localhost", p.url(s, page))...)
 	prepare(cmd)
@@ -69,16 +117,20 @@ func (p *previews) photograph(ctx context.Context, dir, page string) ([]byte, []
 	cmd.WaitDelay = 2 * time.Second
 	runErr := cmd.Run()
 	data, err := os.ReadFile(out)
+	failed := "made no picture"
 	switch {
+	case !s.asked(): // so a picture could only show an error of the browser itself
+		failed = "did not open the page"
 	case err == nil:
 		return data, s.findings(), nil
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		s.report(finding{Kind: "error", Text: "The page did not finish loading. It may be stuck in a loop"})
 		return nil, s.findings(), errNoPicture
-	case runErr != nil:
-		return nil, nil, fmt.Errorf("%w (%w)", errNoPicture, runErr)
 	}
-	return nil, nil, errNoPicture
+	if runErr != nil {
+		failed += " (" + runErr.Error() + ")"
+	}
+	return nil, nil, badBrowser(strings.TrimSuffix(filepath.Base(browser), ".exe") + " " + failed)
 }
 
 func viewOf(page string, found []finding) view {
@@ -105,7 +157,8 @@ func viewOf(page string, found []finding) view {
 	return v
 }
 
-// look opens a page and shows the user a picture of it.
+// look opens a page and shows the user a picture of it. Without a picture, the
+// user still gets the page.
 func (e *Engine) look(ctx context.Context, at *workplace, agent, name string) (view, error) {
 	f, name, err := inProject(at.dir, name)
 	if err != nil {
@@ -122,21 +175,29 @@ func (e *Engine) look(ctx context.Context, at *workplace, agent, name string) (v
 			return view{page: name}, errors.New("this page only works after a build step")
 		}
 	}
-	if e.photograph == nil || e.pictures == nil {
-		return view{page: name}, errNoPicture
+	v, err := view{page: name}, errNoPicture
+	if e.photograph != nil && e.pictures != nil {
+		var png []byte
+		var found []finding
+		png, found, err = e.photograph(ctx, at.dir, name)
+		v = viewOf(name, found)
+		if err == nil {
+			v.id, err = e.pictures.add(png, false)
+		}
 	}
-	png, found, err := e.photograph(ctx, at.dir, name)
-	v := viewOf(name, found)
-	if err == nil {
-		v.id, err = e.pictures.add(png, false)
+	if ctx.Err() != nil {
+		return v, ctx.Err()
 	}
-	if err != nil && len(v.errors) == 0 || at.race {
-		return v, err
+	if err != nil && len(v.errors) == 0 {
+		v.why = err.Error()
+	}
+	if at.race {
+		return v, nil
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.page = name
-	ev := Event{Type: "picture", Agent: agent, Text: name, Page: name, Errors: v.errors}
+	ev := Event{Type: "picture", Agent: agent, Text: name, Page: name, Errors: v.errors, Why: v.why}
 	if v.id != "" {
 		ev.Pictures = []string{v.id}
 	}
@@ -150,7 +211,7 @@ func (e *Engine) show(ctx context.Context, at *workplace, agent string, all []sh
 	var views []view
 	seen := map[showing]bool{}
 	for _, s := range all {
-		if seen[s] || len(seen) == maxPicturesInStep || e.pictures == nil || ctx.Err() != nil {
+		if seen[s] || len(seen) == maxPicturesInStep || ctx.Err() != nil {
 			continue
 		}
 		seen[s] = true
@@ -162,7 +223,7 @@ func (e *Engine) show(ctx context.Context, at *workplace, agent string, all []sh
 				views = append(views, v)
 			}
 			name = v.page
-		} else if !at.race { // a picture could give away whose version it is
+		} else if !at.race && e.pictures != nil { // a picture could give away whose version it is
 			var id string
 			if id, name, err = e.pictures.file(at.dir, s.path); err == nil {
 				e.emit(Event{Type: "picture", Agent: agent, Text: name, Pictures: []string{id}})
@@ -192,7 +253,7 @@ func (e *Engine) views(ctx context.Context, s Settings, agent string, res Result
 		r.looked = r.c.After
 		changed = r.changed()
 	}
-	if len(res.Views) > 0 || ctx.Err() != nil || e.photograph == nil || e.pictures == nil {
+	if len(res.Views) > 0 || ctx.Err() != nil {
 		return res.Views
 	}
 	page := e.pageFor(ctx, at, changed)
@@ -264,6 +325,10 @@ func problems(views []view) string {
 func (e *Engine) whatItLooksLike(reviewer string, views []view) string {
 	out := ""
 	for _, v := range views {
+		if v.why != "" {
+			out += "\n\nPairwren could not try " + v.page + " in a browser on this PC, so also look for mistakes that only show when it runs."
+			continue
+		}
 		out += "\n\nPairwren opened " + v.page + " in a browser, without clicking anything."
 		if file, _, ok := e.pictures.find(v.id); ok {
 			e.mu.Lock()

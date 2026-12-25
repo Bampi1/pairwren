@@ -29,6 +29,7 @@ type Entry struct {
 	Picture string   `json:"picture,omitempty"`
 	Page    string   `json:"page,omitempty"`
 	Errors  []string `json:"errors,omitempty"`
+	Why     string   `json:"why,omitempty"` // there is no picture of the page
 }
 
 // Score counts the versions the user picked.
@@ -272,7 +273,7 @@ func (e *Engine) pick(ctx context.Context, places map[string]*workplace, makers 
 		v := Entry{Label: label, Text: res.Text, Files: differing(at.before, at.after)}
 		if n := len(res.Views); n > 0 {
 			last := res.Views[n-1]
-			v.Picture, v.Page, v.Errors = last.id, last.page, last.errors
+			v.Picture, v.Page, v.Errors, v.Why = last.id, last.page, last.errors, last.why
 		}
 		ev.Versions = append(ev.Versions, v)
 		ev.Options = append(ev.Options, label)
@@ -350,12 +351,24 @@ func (e *Engine) crown(ctx context.Context, project, winner, label, task string,
 	e.ideas = results[winner].Ideas
 	e.keepState()
 	e.mu.Unlock()
-	e.emit(Event{Type: "picked", Agent: winner, Text: label, Score: &score, OK: true})
+	page := ""
+	if n := len(results[winner].Views); n > 0 {
+		page = results[winner].Views[n-1].page
+	}
+	e.emit(Event{Type: "picked", Agent: winner, Text: label, Score: &score, Page: page, OK: true})
 	if len(left) > 0 {
 		e.emit(Event{Type: "notice", Text: "These files were left alone, because you changed them in the meantime: " + strings.Join(left, ", ")})
 	}
 	if len(files) == 0 {
 		return name + "'s version changed no files.", nil
 	}
-	return name + "'s version is in your project.", nil
+	files = slices.DeleteFunc(files, func(f string) bool { return c.After.Files[f] == "" }) // it deleted these
+	where := ""
+	switch n := len(files); {
+	case n > 3:
+		where = fmt.Sprintf(": %d files", n)
+	case n > 0:
+		where = ": " + strings.Join(files, ", ")
+	}
+	return name + "'s version is in your folder now" + where + ".", nil
 }

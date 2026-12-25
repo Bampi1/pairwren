@@ -54,6 +54,10 @@ type previews struct {
 
 	mu    sync.Mutex
 	sites map[string]*site // by name
+
+	browsers []string      // what can take a picture, the best one first. See photograph
+	wasted   time.Duration // on those that could not
+	why      []string      // and what went wrong
 }
 
 // site is one folder.
@@ -185,6 +189,13 @@ func (s *site) report(f finding) {
 	if len(s.found) < 30 && !slices.Contains(s.found, f) {
 		s.found = append(s.found, f)
 	}
+}
+
+// asked reports whether a browser has opened one of its pages.
+func (s *site) asked() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.seen) > 0
 }
 
 func (s *site) findings() []finding {

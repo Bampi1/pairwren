@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"unsafe"
@@ -47,6 +48,27 @@ func shellOpen(file, args string) error {
 }
 
 func openBrowser(url string) { shellOpen(url, "") }
+
+// browsers lists the programs that can take a picture of a page, the best one
+// first. Edge may be gone from a PC, but the WebView2 that shows the window is
+// always there, and it is the same browser.
+func browsers() (found []string) {
+	apps := []string{`Microsoft\Edge\Application\msedge.exe`}
+	if v, err := webviewloader.GetInstalledVersion(); err == nil && v != "" {
+		apps = append(apps, `Microsoft\EdgeWebView\Application\`+strings.Fields(v)[0]+`\msedgewebview2.exe`)
+	}
+	apps = append(apps, `Google\Chrome\Application\chrome.exe`, `BraveSoftware\Brave-Browser\Application\brave.exe`, `Vivaldi\Application\vivaldi.exe`)
+	for _, app := range apps {
+		for _, base := range []string{"ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"} {
+			p := filepath.Join(os.Getenv(base), app)
+			if _, err := os.Stat(p); err == nil && filepath.IsAbs(p) {
+				found = append(found, p)
+				break
+			}
+		}
+	}
+	return found
+}
 
 func pickFolder(current string) (string, error) {
 	opts := []zenity.Option{zenity.Directory(), zenity.Title("Choose a project folder")}

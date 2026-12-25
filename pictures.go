@@ -10,10 +10,8 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -214,26 +212,4 @@ func (p *pictures) adopt(dir string) {
 		p.ids[id] = webType(id)
 		p.mu.Unlock()
 	}
-}
-
-// findBrowser looks for a browser that can take a picture of a page. Edge is
-// part of Windows.
-func findBrowser() string {
-	if runtime.GOOS == "windows" {
-		for _, base := range []string{"ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"} {
-			for _, app := range []string{`Microsoft\Edge\Application\msedge.exe`, `Google\Chrome\Application\chrome.exe`} {
-				p := filepath.Join(os.Getenv(base), app)
-				if _, err := os.Stat(p); err == nil && filepath.IsAbs(p) {
-					return p
-				}
-			}
-		}
-		return ""
-	}
-	for _, name := range []string{os.Getenv("PAIRWREN_CHROMIUM"), "chromium", "google-chrome"} {
-		if p, err := exec.LookPath(name); err == nil {
-			return p
-		}
-	}
-	return ""
 }

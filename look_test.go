@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -258,4 +259,81 @@ func TestShorter(t *testing.T) {
 	if got := shorter(`C:\work\p`, `Edit  C:\work\p\a.txt and C:/work/p/b`); got != `Edit  a.txt and C:/work/p/b` && got != "Edit  a.txt and b" {
 		t.Error(got)
 	}
+}
+
+// A page never depends on its picture.
+func TestPageWithoutPicture(t *testing.T) {
+	broken := func(context.Context, string, string) ([]byte, []finding, error) {
+		return nil, nil, errors.New("msedge made no picture\nbrave made no picture")
+	}
+	for name, camera := range map[string]func(context.Context, string, string) ([]byte, []finding, error){"broken": broken, "none": nil} {
+		e, r, s := building(t, func(x Turn, n int) (string, error) {
+			if !x.Write {
+				return "VERDICT: APPROVED", nil
+			}
+			put(x.Dir, "game.html", "by "+x.Agent)
+			return []string{"Made it.", "Made it.\nSHOW PAGE: game.html"}[n%2], nil
+		})
+		e.photograph = camera
+		if end := runToEnd(t, e, s); !end.OK || len(r.turns) != 2 {
+			t.Fatalf("%s: %+v, %d turns", name, end, len(r.turns))
+		}
+		shown := waitFor(t, e, "picture")
+		if shown.Page != "game.html" || shown.Text != "game.html" || shown.Pictures != nil || shown.Errors != nil || shown.Why == "" || camera != nil && shown.Why != "msedge made no picture\nbrave made no picture" {
+			t.Errorf("%s: %+v", name, shown)
+		}
+		if p := r.turns[1].Prompt; !strings.Contains(p, "Pairwren could not try game.html in a browser on this PC") || strings.Contains(p, "reported no errors") || strings.Contains(p, "picture of it") || len(r.turns[1].Pictures) > 0 {
+			t.Errorf("%s: %s", name, p)
+		}
+
+		s.Mode = "race"
+		s.Dir = t.TempDir()
+		if err := e.Start(s, "make a game", Attached{}); err != nil {
+			t.Fatal(err)
+		}
+		ev := waitFor(t, e, "versions")
+		for _, v := range ev.Versions {
+			if v.Page != "game.html" || v.Picture != "" || v.Why == "" || v.Errors != nil {
+				t.Errorf("%s: %+v", name, v)
+			}
+			if p, err := e.Preview(bg, s.Dir, v.Label); err != nil || p.Page != "game.html" {
+				t.Errorf("%s: %+v %v", name, p, err)
+			}
+		}
+		e.Say("A", Attached{})
+		if end := finish(t, e); !end.OK || !strings.HasSuffix(end.Text, "'s version is in your folder now: game.html.") {
+			t.Errorf("%s: %+v", name, end)
+		}
+		if picked := waitFor(t, e, "picked"); picked.Page != "game.html" {
+			t.Errorf("%s: %+v", name, picked)
+		}
+	}
+}
+
+// A page that hangs is for its builder to fix, in a race too.
+func TestStuckPageInRace(t *testing.T) {
+	e, r, s := racing(t, func(x Turn, n int) (string, error) {
+		put(x.Dir, "game.html", []string{"", "stuck", "fine"}[n])
+		return "Made it.\nSHOW PAGE: game.html", nil
+	})
+	e.photograph = func(ctx context.Context, dir, page string) ([]byte, []finding, error) {
+		if read(t, dir)[page] == "stuck" {
+			return nil, []finding{{Kind: "error", Text: "The page did not finish loading"}}, errNoPicture
+		}
+		return fakeCamera(ctx, dir, page)
+	}
+	if err := e.Start(s, "make a game", Attached{}); err != nil {
+		t.Fatal(err)
+	}
+	ev := waitFor(t, e, "versions")
+	if len(r.turns) != 4 || !strings.Contains(r.turns[3].Prompt, "game.html: The page did not finish loading") {
+		t.Errorf("%d turns\n%s", len(r.turns), r.turns[len(r.turns)-1].Prompt)
+	}
+	for _, v := range ev.Versions {
+		if v.Picture == "" || v.Errors != nil || v.Why != "" {
+			t.Errorf("%+v", v)
+		}
+	}
+	e.Say("Neither", Attached{})
+	finish(t, e)
 }

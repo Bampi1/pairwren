@@ -215,7 +215,7 @@ function status() {
     s.lastChild.textContent = waiting.type === 'versions' ? 'Your pick' : waiting.pause ? 'Paused until you answer' : `${names[waiting.agent]} is waiting for your answer`;
     return;
   }
-  if (lanes) { s.className = 'busy ' + (lanes.claude.ended ? 'codex' : 'claude'); s.lastChild.textContent = lanes.claude.ended || lanes.codex.ended ? `Waiting for ${names[lanes.claude.ended ? 'codex' : 'claude']}` : 'Both are building'; return }
+  if (lanes) { s.className = 'busy ' + (lanes.claude.ended ? 'codex' : 'claude'); s.lastChild.textContent = lanes.claude.ended || lanes.codex.ended ? `Waiting for ${names[lanes.claude.ended ? 'codex' : 'claude']}` : 'Both are building. Your folder gets the one you pick'; return }
   if (!current) return;
   const a = current.dataset.agent, now = typing.find(t => t.agent === a)?.doing;
   s.className = 'busy ' + a;
@@ -240,6 +240,7 @@ function picture(id, alt) {
   const i = el('img'); i.src = src(id); i.alt = alt; i.onload = stick;
   return larger(button('', null, i));
 }
+const noPicture = why => el('details', 'why', el('summary', '', 'No picture of it'), el('ul', '', ...why.split('\n').map(x => el('li', '', x))));
 const fileChip = path => { const n = el('div', 'file', icon('file'), el('b', '', path.split('/').pop())); n.title = path; return n };
 const spotChip = name => { const n = el('div', 'file spot', icon('point'), el('b', '', name)); n.title = name; return n };
 // Pairwren adds a .txt next to an Office file. It is not something the user sent.
@@ -304,7 +305,7 @@ function lane(a) {
 }
 const laneSays = (a, text) => { if (text) lane(a).now.textContent = text };
 function settled() { // these versions are gone, only their pictures stay
-  document.querySelectorAll('.version').forEach(v => { v.querySelector('nav')?.remove(); larger(v.firstChild) });
+  document.querySelectorAll('.version:has(nav)').forEach(v => { v.querySelector('nav').remove(); if (v.querySelector('img')) larger(v.firstChild); else v.firstChild.remove() });
   document.querySelectorAll('.versions>.opts').forEach(o => o.remove());
   lanes = pair = null; steps = {};
 }
@@ -363,9 +364,10 @@ const on = {
     const line = el('figcaption', '', el('span', '', e.text));
     if (e.page) line.append(button('line small', () => openView({ page: e.page }), 'Try it'));
     if (e.errors) line.append(el('details', '', el('summary', '', count(e.errors.length, 'error') + ' in the browser'), el('ul', '', ...e.errors.map(x => el('li', '', x)))));
+    if (e.why) line.append(noPicture(e.why));
     s.lastChild.append(el('figure', 'shown', e.pictures ? picture(e.pictures[0], `${names[e.agent]}'s picture of ${e.text}`) : null, line));
     s.tools = null;
-    if (e.page && fresh(e)) { loadPages(); if (!view.open && !view.closed && innerWidth > 900) openView({ page: e.page, quiet: true }) }
+    if (e.page && fresh(e)) { loadPages(); if (!view.open) showPage(e.page) }
   },
   stepEnd(e) { settle(e.agent); steps[e.agent]?.classList.remove('busy'); if (fresh(e) && !e.racing) loadPages() },
   laneEnd(e) { const l = lane(e.agent); l.ended = true; l.box.classList.remove('busy'); laneSays(e.agent, e.ok ? 'Done' : 'Could not finish'); steps[e.agent]?.classList.remove('busy') },
@@ -383,7 +385,7 @@ const on = {
     pair = {};
     const one = e.versions.length === 1, cards = e.versions.map(v => {
       const thumb = button('', () => openView({ version: v.label, page: v.page }), v.picture ? Object.assign(el('img'), { src: src(v.picture), alt: 'Version ' + v.label, onload: stick }) : v.page ? 'Open it' : 'No page to show');
-      thumb.disabled = !v.page;
+      thumb.disabled = !v.page; if (v.why) thumb.title = v.why;
       const take = button('solid', () => reply(v.label), one ? 'Take it' : 'Pick ' + v.label); take.dataset.answer = v.label;
       const name = el('span', 'name'), attempt = button('line', () => openView({ version: v.label, page: v.page }), 'Try it'); attempt.hidden = !v.page;
       const box = el('div', 'version', thumb, render(el('div', 'body', el('h3', '', 'Version ' + v.label, name, v.errors ? el('span', 'trouble', icon('warn'), count(v.errors.length, 'error')) : null)), v.text || 'No report.'), el('nav', '', attempt, take));
@@ -392,7 +394,7 @@ const on = {
       return box;
     });
     const no = button('line small', () => reply('Neither'), one ? 'Leave it' : 'Neither'); no.dataset.answer = 'Neither';
-    ask = el('div', 'versions', el('h3', '', one ? 'One version is ready' : 'Two versions. Which one is better?'), one ? null : el('p', 'plan', 'You see whose they are after you pick.'), el('div', 'pair', ...cards), el('div', 'opts', no));
+    ask = el('div', 'versions', el('h3', '', one ? 'One version is ready' : 'Two versions. Which one is better?'), one ? null : el('p', 'plan', 'Try both. The one you pick goes into your folder, and then you see whose it is.'), el('div', 'pair', ...cards), el('div', 'opts', no));
     log.append(ask); waiting = e; paint(); if (fresh(e)) chirp();
   },
   picked(e) {
@@ -402,7 +404,9 @@ const on = {
     }
     score = e.score;
     log.append(el('div', 'end ' + e.agent, icon('tick'), el('div', '', `You picked ${names[e.agent]}. So far it is ${names.claude} ${score.claude}, ${names.codex} ${score.codex}.`)));
-    if (fresh(e)) set({ mode: 'build', lead: e.agent }); // it knows its own version best
+    if (!fresh(e)) return;
+    set({ mode: 'build', lead: e.agent }); // it knows its own version best
+    if (e.page) showPage(e.page);
   },
   runEnd(e) {
     closeAsk(); both.forEach(settle); reveal(); current = null;
@@ -579,6 +583,11 @@ function openView({ version = '', page = '', quiet = false } = {}) {
   if (!quiet) view.closed = false;
   if (innerWidth < 1300 && !document.body.classList.contains('noside')) { side(false); view.hidSide = true }
   return showVersion(version, page);
+}
+// showPage shows a page without being asked to, unless that would be in the way.
+function showPage(page) {
+  if (view.open) showVersion('', page);
+  else if (!view.closed && innerWidth > 900) openView({ page, quiet: true });
 }
 async function showVersion(version, page = '') {
   if (version !== view.version) { view.version = version; view.page = ''; view.frame = null }
