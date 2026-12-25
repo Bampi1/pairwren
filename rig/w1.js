@@ -2,7 +2,7 @@
 const { execFileSync } = require('child_process');
 const ps = c => execFileSync('powershell', ['-NoProfile', '-Command', c]).toString().trim();
 require('./lib')({ page: null, quiet: /clok/, settings: { mode: 'build', lead: 'claude', rounds: 1 }, env: { FAKE_SPEED: '.6' } }, async h => {
-  const { p, ok, text, desk } = h, mine = () => ps(`Get-CimInstance Win32_Process | ? { $_.CommandLine -like '*w1*cache*' -or $_.CommandLine -like '*rig*bin*' } | % { $_.Name }`).split(/\s+/).filter(Boolean);
+  const { p, ok, text, desk } = h, mine = () => ps(`Get-CimInstance Win32_Process | ? { $_.CommandLine -like '*w1*cache*' -or $_.CommandLine -like '*rig*bin*' } | % { $_.Name }`).split(/\s+/).filter(n => n && n !== 'powershell.exe'); // powershell.exe is this question itself
   await h.open(); console.log('window', JSON.stringify(await p.evaluate(() => [innerWidth, innerHeight, devicePixelRatio, screen.width, screen.height, navigator.userAgent])));
   desk('first'); await h.folder(); await p.waitForTimeout(200); desk('start'); await h.fits('start');
   await h.send('Make a snake game'); await p.waitForSelector('.writing'); await p.waitForTimeout(900); desk('typing');

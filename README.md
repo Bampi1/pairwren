@@ -1,12 +1,14 @@
 # Pairwren
 
-A Windows app that puts Claude and ChatGPT on the same project. One leads, the
-other checks its work, and you watch the exchange in one window. It was called
-Tandem up to version 0.2.1.
+A Windows app that puts Claude and ChatGPT on the same project. They build
+together or race each other, and you play with the result right next to the chat.
+
+![A snake game running in the preview, next to the conversation in which Claude built it and ChatGPT reviewed it](docs/build.png)
 
 Pairwren runs the official command-line agents on your PC: Claude Code for Claude
 and Codex for ChatGPT. It uses the accounts you sign in to there. It has no
-server of its own and never sees your passwords or keys.
+server of its own and never sees your passwords or keys. It was called Tandem up
+to version 0.2.1.
 
 ## Use it
 
@@ -25,11 +27,35 @@ billing. Both count Pairwren's work towards your normal usage limits.
 repeat until the reviewer approves or the review limit is reached. With **Plan
 before building** in **Settings**, they write and check a plan first.
 
+**Race:** both build their own version at the same time, each in its own copy of
+the project. You try them and pick one, and only then see whose it is. You can also
+say what both should improve. Your pick goes into the project, and the winner leads
+from there. Both do the whole job, so a race uses more of your limits than a build.
+
+![Two versions of a countdown page side by side, with buttons to try and to pick each](docs/race.png)
+
 **Discuss:** they debate your question, then the lead writes a conclusion. No
 files change.
 
-A follow-up message continues the same conversation until you choose **New
-conversation** or another folder.
+## Preview
+
+Pages in the project run next to the chat, and follow the files as they change.
+
+- **Point at it:** click something in the page and say what to change about it. The
+  agents get the exact place.
+- Errors on the page show up above it. **Ask them to fix it** writes the message for you.
+- The page runs apart from the app and has no access to it. It can load well-known
+  libraries and fonts, but nothing else from the internet, until you allow it.
+- Projects that need a build step, such as React apps, show up once they are built.
+
+**The agents see it, too.** After a build that has a page, Pairwren opens it in a
+hidden Microsoft Edge. If the browser reports errors, the lead gets them and can fix
+them once. The reviewer gets a picture of the page, what the browser said and what changed.
+
+## Conversations
+
+Conversations are kept on your PC, up to the last 100. Open one in the sidebar to
+read it or to go on where you stopped. To start fresh, choose **New conversation**.
 
 ## Usage
 
@@ -37,6 +63,7 @@ The sidebar shows how much of each 5-hour limit is used, if the tool reports it.
 Each run ends with what it used, which includes anything else you did with that
 account in the meantime.
 
+- If one of them reaches its limit in the middle of a build, the other can take over.
 - A run that has used 20% of a 5-hour limit pauses and asks you before its next step.
   You can change the number in **Settings**. It cannot pause in the middle of a step.
 - Your connectors, plugins and skills are off, because their descriptions are sent
@@ -54,8 +81,8 @@ Pairwren is in the background.
 **They can ask each other** in the middle of a step. An agent can stop for at most
 three questions per step.
 
-**You can join in.** Send a message while they work, and each of them gets it at
-the start of its next step.
+**You can join in.** Send a message while they work. The one that is working gets it
+right away, and the other at the start of its next step.
 
 ## Files and pictures
 
@@ -69,8 +96,7 @@ kinds, such as music or video, depends on the agent.
 are not copied to the project.
 
 **They can show you pictures** of their work: an image in the project, or a picture of
-an HTML page. Pairwren takes that one with Microsoft Edge, without internet access, so
-anything the page loads from the web is missing.
+an HTML page.
 
 ## Models and effort
 
@@ -91,7 +117,9 @@ If you have not chosen a Windows sandbox in Codex's `config.toml`, Pairwren asks
 
 An approval from the other AI is a second opinion, not a guarantee.
 
-## Undo
+## Changes and undo
+
+**See changes** after a build shows each file line by line.
 
 **Undo last build** puts back the files that the last build changed. You see the
 list first, and you can reverse it with **Redo**.
@@ -107,8 +135,21 @@ list first, and you can reverse it with **Redo**.
 - There is no undo for folders over 1 GB or 20,000 files. Pairwren tells you when a
   build starts without it.
 
-Copies of the changed files stay in `%LOCALAPPDATA%\Pairwren\undo` for your last five
-projects. For anything important, still use Git or keep a backup.
+Copies of the changed files are kept for your last five projects. For anything
+important, still use Git or keep a backup.
+
+## Where things are kept
+
+Everything stays on your PC, in `%LOCALAPPDATA%\Pairwren`:
+
+| Folder | Contents |
+|---|---|
+| `chats` | Your conversations, with their pictures |
+| `undo` | What undo needs |
+| `race` | The copies for a race, which are deleted when it ends |
+
+Your settings are in `%APPDATA%\Pairwren\settings.json`. Claude Code and Codex keep
+their own records of what they did, in `.claude` and `.codex` in your user folder.
 
 ## Build from source
 
@@ -117,16 +158,16 @@ Install Go, then run `./build.sh` (in Git Bash on Windows). Run the tests with
 
 | File | Contents |
 |---|---|
-| `engine.go` | The workflows and prompts |
-| `agents.go` | Running each agent and reading its output |
-| `details.go` | Reading each account's plan and models |
-| `limits.go` | Reading the usage limits and following what a run uses |
-| `files.go` | Files from the user |
-| `pictures.go` | Pictures to and from the agents |
-| `undo.go` | Undo and redo |
-| `server.go` | The local link between the window and the engine |
-| `ui/index.html` | The interface |
-| `oldname.go` | Taking settings and undo along from the old name |
+| `engine.go` | The state of a conversation, and what the user can do |
+| `flow.go`, `steps.go`, `race.go` | Building and discussing, a single step of it, and races |
+| `agents.go`, `claude.go`, `codex.go` | Running each agent and reading its output |
+| `details.go`, `limits.go` | Each account's plan, models and usage |
+| `preview.go`, `look.go`, `ui/helper.js` | The preview, and checking pages in a browser |
+| `chats.go` | Saved conversations |
+| `diff.go`, `undo.go` | What a build changed, undo and redo |
+| `files.go`, `pictures.go` | Files and pictures to and from the agents |
+| `server.go`, `ui/` | The interface, and its local link to the engine |
 | `platform_windows.go` | Window, folder picker, terminal |
+| `oldname.go` | Taking settings and undo along from the old name |
 
 MIT licensed. Not affiliated with Anthropic or OpenAI.

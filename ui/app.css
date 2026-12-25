@@ -12,6 +12,9 @@ button{cursor:pointer;border:0;background:none;border-radius:8px;padding:7px 12p
 button:hover:not(:disabled){background:var(--hover)}
 button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:2px solid var(--codex);outline-offset:1px}
+::-webkit-scrollbar{width:12px;height:12px}
+::-webkit-scrollbar-thumb{border:3px solid transparent;border-radius:9px;background:color-mix(in srgb,var(--dim) 45%,transparent) padding-box}
+::-webkit-scrollbar-thumb:hover{background-color:var(--dim)}
 svg{display:block;flex:none}
 .i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 [hidden]{display:none!important}
@@ -150,7 +153,8 @@ code,pre,.tools li,.mono{font-family:var(--mono);font-size:12.5px}
 .version.won{border-color:var(--c);box-shadow:0 0 0 1px var(--c)}.version.lost{opacity:.55}
 .version .name{display:none;color:var(--c);font-weight:650}.version.told .name{display:inline}
 .trouble{display:inline-flex;align-items:center;gap:5px;color:var(--bad);font-size:13px;font-weight:400}.trouble svg{width:14px;height:14px}
-@container chat (max-width:560px){.pair,.race{grid-template-columns:1fr}}
+@container chat (max-width:560px){.race{grid-template-columns:1fr}.pair{gap:8px}.version nav{padding:8px;gap:6px}.version nav button{padding-inline:4px}.version .body{padding:10px 10px 2px;font-size:13px;max-height:170px}}
+@container chat (max-width:380px){.pair{grid-template-columns:1fr}}
 
 footer{flex:none;position:relative;padding:0 28px 14px}
 footer>*{max-width:740px;margin:0 auto}

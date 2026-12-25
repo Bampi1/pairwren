@@ -25,7 +25,7 @@ require('./lib')({ settings: { mode: 'build', lead: 'claude', rounds: 3, planFir
   await p.waitForSelector('.live.typing'); ok('typing shows', true);
   await p.waitForFunction(() => /canvas id="field"/.test(document.querySelector('.step pre')?.innerText || '')); ok('code in the plan', true);
   await p.waitForSelector('.step >> nth=3 >> .live'); await h.send('Use the colour teal'); await p.waitForSelector('.user small'); ok('who gets the note', /has this now/.test(await text('.user small')), await text('.user small'));
-  await p.waitForSelector('.writing'); ok('writes a file', /index\.html/.test(await text('.writing')) && /line/.test(await text('.writing')) && !/VERDICT|SHOW PAGE|NEXT:/.test(await p.innerText('#log')));
+  await p.waitForSelector('.writing'); console.log('first seen:', await text('.writing')); await p.waitForFunction(() => /line/.test(document.querySelector('.writing')?.innerText)); ok('writes a file', /index\.html/.test(await text('.writing')) && /line/.test(await text('.writing')) && !/VERDICT|SHOW PAGE|NEXT:/.test(await p.innerText('#log')));
   ok('follows', await h.atEnd()); await p.mouse.move(400, 300); await p.mouse.wheel(0, -900); await p.waitForTimeout(700); ok('scrolling up is respected', !(await h.atEnd())); await p.waitForSelector('#jump:not([hidden])', { timeout: 15000 }); await shot('jump'); await p.click('#jump'); await p.waitForTimeout(150); ok('jumps', await h.atEnd() && !(await p.isVisible('#jump')));
   await h.done(); await p.waitForTimeout(300); await fits('long conversation'); await shot('end'); ok('at the end', await h.atEnd());
   ok('approved', await p.locator('.pill.yes').count() === 1 && await p.locator('.pill').count() === 2);
