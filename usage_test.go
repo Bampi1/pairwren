@@ -40,7 +40,11 @@ func TestShortBuildByDefault(t *testing.T) {
 
 func TestLeanArgs(t *testing.T) {
 	has := func(x Turn, want string) bool {
-		return strings.Contains(strings.Join(buildArgs(x, false), " ")+" ", want+" ")
+		args := claudeArgs(x)
+		if x.Agent == Codex {
+			args = codexConfig(x, false)
+		}
+		return strings.Contains(strings.Join(args, " ")+" ", want+" ")
 	}
 	for _, x := range []struct {
 		t    Turn
@@ -55,6 +59,7 @@ func TestLeanArgs(t *testing.T) {
 		{Turn{Agent: Claude, Write: true, AllowCommands: true}, "--tools=Read,Grep,Glob,Edit,Write,Bash,PowerShell", true},
 		{Turn{Agent: Claude, Write: true, Extras: true}, "--disallowedTools=AskUserQuestion", true},
 		{Turn{Agent: Codex}, "features.plugins=false", true},
+		{Turn{Agent: Codex}, "features.multi_agent=false", true},
 		{Turn{Agent: Codex, Extras: true}, "features.plugins=false", false},
 	} {
 		if has(x.t, x.want) != x.has {
@@ -79,8 +84,8 @@ func TestLimitReplies(t *testing.T) {
 		t.Errorf("%+v", l)
 	}
 	got := ""
-	p := parser{agent: Claude, sink: func(k, s string) { got += k + s }}
-	p.claude([]byte(`{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.5,"resetsAt":7}}}}`))
+	p := claudeParser{sink: func(k, s string) { got += k + s }}
+	p.line([]byte(`{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.5,"resetsAt":7}}}}`))
 	if got != `limit{"percent":50,"resets":7}` {
 		t.Error(got)
 	}
@@ -184,9 +189,9 @@ y</t></is></c><c r="ZZZZZZZZZZZZ9"><v>7</v></c></row></sheetData></worksheet>`, 
 
 func TestFilesReachTheProject(t *testing.T) {
 	f := &fake{replies: []string{"built", "VERDICT: APPROVED"}}
-	e := withStores(t, f.run)
 	s := defaultSettings()
 	s.Dir = t.TempDir()
+	e := withStores(t, f.builds(s.Dir))
 	os.Mkdir(filepath.Join(s.Dir, "attachments"), 0o755)
 	os.WriteFile(filepath.Join(s.Dir, "attachments", "data.csv"), []byte("already mine"), 0o644)
 	add := func(name, data string) string {
@@ -206,6 +211,9 @@ func TestFilesReachTheProject(t *testing.T) {
 			t.Fatal(err)
 		}
 		finish(t, e)
+	}
+	if len(f.turns) != 2 {
+		t.Errorf("%d turns", len(f.turns))
 	}
 	for _, x := range f.turns {
 		if !strings.Contains(x.Prompt, "- attachments/data (2).csv\n- attachments/song.mp3") {

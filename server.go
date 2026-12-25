@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,6 +25,12 @@ import (
 
 //go:embed ui/index.html
 var page []byte
+
+//go:embed ui/app.css
+var styles []byte
+
+//go:embed ui/app.js
+var script []byte
 
 // Server is the private link between the window and the engine. It listens on
 // this computer only, and every request needs the token made at startup.
@@ -68,12 +75,23 @@ func (s *Server) dir() string {
 
 func (s *Server) handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' blob:; frame-ancestors 'none'")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Write(bytes.ReplaceAll(page, []byte("{{version}}"), []byte(version)))
-	})
+	policy := "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; img-src 'self' blob:; frame-ancestors 'none'"
+	if s.engine.previews != nil {
+		policy += "; frame-src http://*.localhost:" + s.engine.previews.port
+	}
+	for path, file := range map[string]struct {
+		kind string
+		body []byte
+	}{"/{$}": {"text/html", page}, "/app.css": {"text/css", styles}, "/app.js": {"text/javascript", script}} {
+		body := bytes.ReplaceAll(file.body, []byte("{{version}}"), []byte(version))
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", file.kind+"; charset=utf-8")
+			w.Header().Set("Content-Security-Policy", policy)
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Write(body)
+		})
+	}
 	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -87,6 +105,7 @@ func (s *Server) handler() http.Handler {
 		}
 		if err == nil {
 			s.save(in)
+			s.engine.Moved(in.Dir)
 		}
 		reply(w, true, err)
 	})
@@ -145,15 +164,84 @@ func (s *Server) handler() http.Handler {
 	})
 	mux.HandleFunc("GET /api/undo", func(w http.ResponseWriter, r *http.Request) {
 		out := struct {
-			Available bool `json:"available"`
-			Redo      bool `json:"redo"`
+			Available bool   `json:"available"`
+			Redo      bool   `json:"redo"`
+			Build     string `json:"build"`
 		}{}
 		if dir := s.dir(); dir != "" && s.engine.undo != nil {
 			if c := s.engine.undo.load(dir); c != nil {
-				out.Available, out.Redo = true, c.Undone
+				out.Available, out.Redo, out.Build = true, c.Undone, c.ID
 			}
 		}
 		reply(w, out, nil)
+	})
+	mux.HandleFunc("GET /api/changes", func(w http.ResponseWriter, r *http.Request) {
+		out, err := s.engine.Changes(r.Context(), s.dir(), r.URL.Query().Get("build"))
+		reply(w, out, err)
+	})
+	mux.HandleFunc("GET /api/chats", func(w http.ResponseWriter, r *http.Request) {
+		out := struct {
+			Current string `json:"current"`
+			Chats   []chat `json:"chats"`
+			Score   Score  `json:"score"`
+		}{Current: s.engine.currentChat(), Chats: []chat{}}
+		if s.engine.chats != nil {
+			out.Chats = s.engine.chats.list()
+		}
+		if s.engine.races != nil {
+			out.Score = s.engine.races.read()
+		}
+		reply(w, out, nil)
+	})
+	mux.HandleFunc("POST /api/chats/{action}", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ ID string }
+		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&in)
+		switch {
+		case err != nil:
+		case r.PathValue("action") == "delete":
+			err = s.engine.DeleteChat(in.ID)
+		default:
+			var c chat
+			if c, err = s.engine.OpenChat(in.ID); err == nil {
+				s.mu.Lock()
+				now := s.settings
+				s.mu.Unlock()
+				now.Dir = c.Dir
+				s.save(now)
+			}
+		}
+		reply(w, true, err)
+	})
+	mux.HandleFunc("GET /api/preview", func(w http.ResponseWriter, r *http.Request) {
+		out, err := s.engine.Preview(r.Context(), s.dir(), r.URL.Query().Get("version"))
+		reply(w, out, err)
+	})
+	mux.HandleFunc("GET /api/preview/stamp", func(w http.ResponseWriter, r *http.Request) {
+		at, err := s.engine.site(s.dir(), r.URL.Query().Get("version"))
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		reply(w, at.stamp(), nil)
+	})
+	mux.HandleFunc("POST /api/preview/net", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Version string
+			On      bool
+		}
+		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&in)
+		if err == nil {
+			err = s.engine.Allow(s.dir(), in.Version, in.On)
+		}
+		reply(w, true, err)
+	})
+	mux.HandleFunc("POST /api/open", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Page, Version, URL string }
+		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&in)
+		if err == nil {
+			err = s.open(in.Page, in.Version, in.URL)
+		}
+		reply(w, true, err)
 	})
 	mux.HandleFunc("POST /api/undo/plan", func(w http.ResponseWriter, r *http.Request) {
 		plan, err := s.engine.UndoPlan(r.Context(), s.dir())
@@ -200,6 +288,34 @@ func (s *Server) handler() http.Handler {
 	})
 }
 
+// open shows something outside of the app: a link in the browser, one of the
+// project's pages in the browser, or else the project's folder.
+func (s *Server) open(page, version, link string) error {
+	if link != "" {
+		u, err := url.Parse(link)
+		if err != nil || u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "mailto" {
+			return errors.New("This is not a link to a website.")
+		}
+		return shellOpen(u.String(), "")
+	}
+	dir, err := s.engine.previewDir(s.dir(), version)
+	if err != nil {
+		return err
+	}
+	if page != "" {
+		f, name, err := inProject(dir, page)
+		if err != nil || !isPage(name) {
+			return errors.New("This page is no longer in the project.")
+		}
+		f.Close()
+		return shellOpen(filepath.Join(dir, filepath.FromSlash(name)), "")
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return errors.New("The project folder is no longer there.")
+	}
+	return shellOpen(dir, "")
+}
+
 func reply(w http.ResponseWriter, v any, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
@@ -230,7 +346,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Settings.Dir = filepath.Clean(in.Settings.Dir)
-	for _, a := range []string{Claude, Codex} {
+	for _, a := range both {
 		if _, err := findAgent(a); err != nil {
 			reply(w, nil, fmt.Errorf("%s is not installed yet. Use its Install button.", toolName(a)))
 			return
@@ -259,11 +375,20 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	defer stop()
 	ping := time.NewTicker(15 * time.Second)
 	defer ping.Stop()
+	typing, again := "null", seq == 0
 	for {
-		for _, ev := range s.engine.since(seq) {
+		events, now := s.engine.since(seq)
+		for _, ev := range events {
+			ev.Old = ev.Old || again
 			raw, _ := json.Marshal(ev)
 			fmt.Fprintf(w, "id: %d\ndata: %s\n\n", ev.Seq, raw)
 			seq = ev.Seq
+		}
+		again = false
+		// Only the latest state counts here, so it has no number and is not kept.
+		if raw, _ := json.Marshal(now); string(raw) != typing {
+			typing = string(raw)
+			fmt.Fprintf(w, "data: {\"type\":\"typing\",\"now\":%s}\n\n", typing)
 		}
 		flusher.Flush()
 		select {

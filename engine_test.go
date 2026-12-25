@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,6 +27,18 @@ func (f *fake) run(_ context.Context, t Turn, sink Sink) (Result, error) {
 	return Result{Text: text, Session: t.Agent + "-session"}, nil
 }
 
+// builds is a runner whose working steps really change a file.
+func (f *fake) builds(dir string) Runner {
+	return func(ctx context.Context, t Turn, sink Sink) (Result, error) {
+		if t.Write {
+			os.WriteFile(filepath.Join(dir, "built.txt"), fmt.Append(nil, len(f.turns), time.Now()), 0o644)
+		}
+		res, err := f.run(ctx, t, sink)
+		sink("text", res.Text)
+		return res, err
+	}
+}
+
 func runToEnd(t *testing.T, e *Engine, s Settings) Event {
 	t.Helper()
 	if err := e.Start(s, "make a thing", Attached{}); err != nil {
@@ -35,7 +49,16 @@ func runToEnd(t *testing.T, e *Engine, s Settings) Event {
 	case <-time.After(5 * time.Second):
 		t.Fatal("run did not finish")
 	}
-	all := e.since(0)
+	return last(e)
+}
+
+func history(e *Engine) []Event {
+	all, _ := e.since(0)
+	return all
+}
+
+func last(e *Engine) Event {
+	all := history(e)
 	return all[len(all)-1]
 }
 
@@ -97,9 +120,8 @@ func TestStopEndsRun(t *testing.T) {
 		t.Error("a second run was allowed")
 	}
 	e.Stop()
-	all := e.since(0)
-	if last := all[len(all)-1]; last.OK || !strings.HasPrefix(last.Text, "Stopped") {
-		t.Errorf("unexpected end: %+v", last)
+	if end := last(e); end.OK || !strings.HasPrefix(end.Text, "Stopped") {
+		t.Errorf("unexpected end: %+v", end)
 	}
 }
 
@@ -116,21 +138,25 @@ func TestApproved(t *testing.T) {
 }
 
 func TestArgs(t *testing.T) {
-	ro := buildArgs(Turn{Agent: Claude, AllowCommands: true}, false)
+	ro := claudeArgs(Turn{AllowCommands: true})
 	if !slices.Contains(ro, "--tools=Read,Grep,Glob") || strings.Contains(strings.Join(ro, " "), "Bash") {
 		t.Errorf("read-only Claude turn has extra tools: %v", ro)
 	}
-	if strings.Contains(strings.Join(buildArgs(Turn{Agent: Claude, Write: true}, false), " "), "Bash") {
+	if strings.Contains(strings.Join(claudeArgs(Turn{Write: true}), " "), "Bash") {
 		t.Error("commands allowed without opting in")
 	}
-	got := strings.Join(buildArgs(Turn{Agent: Codex, Write: true, Effort: "high", Session: "abc"}, false), " ")
-	if got != "exec --json --skip-git-repo-check --sandbox workspace-write -c features.apps=false -c features.plugins=false -c model_auto_compact_token_limit=120000 -c model_reasoning_effort=high resume abc -" {
+	got := strings.Join(codexExecArgs(Turn{Agent: Codex, Write: true, Effort: "high", Session: "abc"}, false), " ")
+	if got != "exec --json --skip-git-repo-check --sandbox workspace-write -c features.apps=false -c features.plugins=false "+
+		"-c features.multi_agent=false -c features.goals=false -c model_auto_compact_token_limit=120000 -c model_reasoning_effort=high resume abc -" {
+		t.Error(got)
+	}
+	if got := strings.Join(codexConfig(Turn{Extras: true}, true), " "); got != "-c windows.sandbox=unelevated" {
 		t.Error(got)
 	}
 }
 
 func TestEffort(t *testing.T) {
-	if got := strings.Join(buildArgs(Turn{Agent: Claude, Effort: "max"}, false), " "); !strings.HasSuffix(got, "--effort max") {
+	if got := strings.Join(claudeArgs(Turn{Effort: "max"}), " "); !strings.HasSuffix(got, "--effort max") {
 		t.Error(got)
 	}
 	s := defaultSettings()
@@ -151,39 +177,6 @@ func TestModelNameCannotBeFlagOrShell(t *testing.T) {
 		if s.validate() == nil {
 			t.Errorf("%q accepted", m)
 		}
-	}
-}
-
-func parse(agent, in string) (parser, []string) {
-	var seen []string
-	p := parser{agent: agent, sink: func(k, s string) { seen = append(seen, k+":"+s) }}
-	p.read(strings.NewReader(in))
-	return p, seen
-}
-
-func TestParseClaude(t *testing.T) {
-	p, seen := parse(Claude, `{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"text","text":"hi"},{"type":"tool_use","name":"Edit","input":{"file_path":"a.go"}}]}}
-{"type":"result","is_error":false,"result":"done","session_id":"s1","permission_denials":[{"tool_name":"Bash"}]}`)
-	if !p.done || p.failure != "" || p.res.Text != "done" || p.res.Session != "s1" || !slices.Equal(p.res.Files, []string{"a.go"}) {
-		t.Errorf("%+v", p)
-	}
-	if !slices.Equal(seen, []string{"text:hi", "tool:Edit  a.go", "tool:Not allowed: Bash"}) {
-		t.Error(seen)
-	}
-}
-
-func TestParseCodex(t *testing.T) {
-	p, _ := parse(Codex, `{"type":"thread.started","thread_id":"t1"}
-{"type":"error","message":"reconnecting"}
-{"type":"item.completed","item":{"id":"1","type":"file_change","status":"completed","changes":[{"path":"b.go","kind":"add"}]}}
-{"type":"item.completed","item":{"id":"2","type":"agent_message","text":"done"}}
-{"type":"turn.completed","usage":{}}`)
-	if !p.done || p.failure != "" || p.res.Text != "done" || p.res.Session != "t1" || !slices.Equal(p.res.Files, []string{"b.go"}) {
-		t.Errorf("%+v", p)
-	}
-	p, _ = parse(Codex, `{"type":"turn.failed","error":{"message":"no quota"}}`)
-	if p.failure != "no quota" {
-		t.Error(p.failure)
 	}
 }
 

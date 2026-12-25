@@ -13,7 +13,7 @@ import (
 func waitFor(t *testing.T, e *Engine, kind string) Event {
 	t.Helper()
 	for range 500 {
-		for _, ev := range e.since(0) {
+		for _, ev := range history(e) {
 			if ev.Type == kind {
 				return ev
 			}
@@ -31,8 +31,7 @@ func finish(t *testing.T, e *Engine) Event {
 	case <-time.After(5 * time.Second):
 		t.Fatal("run did not finish")
 	}
-	all := e.since(0)
-	return all[len(all)-1]
+	return last(e)
 }
 
 func TestSplitQuestion(t *testing.T) {

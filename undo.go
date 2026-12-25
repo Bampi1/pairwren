@@ -195,6 +195,7 @@ func (b *blobs) check(hash string) error {
 
 // Checkpoint is one build that can be undone, or redone after an undo.
 type Checkpoint struct {
+	ID     string          `json:"id"`
 	Dir    string          `json:"dir"`
 	Before Tree            `json:"before"`
 	After  Tree            `json:"after"`
@@ -604,12 +605,14 @@ func (u *undoStore) undo(ctx context.Context, dir, id string) (Plan, error) {
 // recorder follows one build. Its methods are called around each step that may
 // change files.
 type recorder struct {
-	store *undoStore
-	c     Checkpoint
-	begun bool
-	saved bool
-	off   bool            // this build cannot be undone
-	mine  func() []string // files the user added while a step was going on
+	store  *undoStore
+	c      Checkpoint
+	begun  bool
+	saved  bool
+	off    bool            // this build cannot be undone
+	seen   Tree            // what the reviewer saw last
+	looked Tree            // what was there when a page was opened last
+	mine   func() []string // files the user added while a step was going on
 }
 
 // before runs ahead of a step that may change files.
@@ -666,6 +669,14 @@ func (r *recorder) after(ctx context.Context) error {
 	}
 	r.saved = true
 	return nil
+}
+
+// known reports whether changed can be relied on.
+func (r *recorder) known() bool { return r != nil && !r.off && r.begun }
+
+// changed lists the files this build has changed so far, however it did that.
+func (r *recorder) changed() []string {
+	return slices.DeleteFunc(differing(r.c.Before, r.c.After), func(p string) bool { return r.c.User[fold(p)] })
 }
 
 // fail gives up on this build. The build before it goes too, because "undo the

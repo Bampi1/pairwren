@@ -73,30 +73,36 @@ func claudeLimit(line []byte) (*Limit, bool) {
 }
 
 func codexLimit(line []byte) (*Limit, bool) {
+	var m struct {
+		ID     int             `json:"id"`
+		Method string          `json:"method"`
+		Result json.RawMessage `json:"result"`
+	}
+	if json.Unmarshal(line, &m) != nil || m.Method != "" || m.ID != 2 {
+		return nil, false
+	}
+	return codexLimitFrom(m.Result), true
+}
+
+func codexLimitFrom(result json.RawMessage) *Limit {
 	type window struct {
 		Used    float64 `json:"usedPercent"`
 		Minutes int     `json:"windowDurationMins"`
 		Resets  int64   `json:"resetsAt"`
 	}
-	var m struct {
-		ID     int    `json:"id"`
-		Method string `json:"method"`
-		Result struct {
-			Limits struct {
-				Primary   *window `json:"primary"`
-				Secondary *window `json:"secondary"`
-			} `json:"rateLimits"`
-		} `json:"result"`
+	var r struct {
+		Limits struct {
+			Primary   *window `json:"primary"`
+			Secondary *window `json:"secondary"`
+		} `json:"rateLimits"`
 	}
-	if json.Unmarshal(line, &m) != nil || m.Method != "" || m.ID != 2 {
-		return nil, false
-	}
-	for _, w := range []*window{m.Result.Limits.Primary, m.Result.Limits.Secondary} {
+	json.Unmarshal(result, &r)
+	for _, w := range []*window{r.Limits.Primary, r.Limits.Secondary} {
 		if w != nil && w.Minutes == 300 {
-			return &Limit{Percent: w.Used, Resets: w.Resets}, true
+			return &Limit{Percent: w.Used, Resets: w.Resets}
 		}
 	}
-	return nil, true
+	return nil
 }
 
 // meter follows what one run uses of each account's 5-hour limit.

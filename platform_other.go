@@ -18,7 +18,7 @@ func prepare(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: tr
 func killTree(cmd *exec.Cmd) error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 
 func shellOpen(string, string) error {
-	return errors.New("Pairwren can open a terminal on Windows only. No terminal was opened.")
+	return errors.New("Pairwren can open this on Windows only. Nothing was opened.")
 }
 
 func pickFolder(string) (string, error) {

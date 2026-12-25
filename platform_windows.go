@@ -67,10 +67,16 @@ func openWindow(url string) bool {
 		return false
 	}
 	runtime.LockOSThread() // a window belongs to the thread that made it
+	// Sizes are in the screen's own pixels, of which a sharp screen has more.
+	dpi, screenWide, screenHigh := systemNumber("GetDpiForSystem"), systemNumber("GetSystemMetrics", 0), systemNumber("GetSystemMetrics", 1)
+	if dpi < 96 {
+		dpi = 96
+	}
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
-		AutoFocus:     true,
-		DataPath:      filepath.Join(os.Getenv("LOCALAPPDATA"), "Pairwren"),
-		WindowOptions: webview2.WindowOptions{Title: "Pairwren", Width: 1180, Height: 800, IconId: 1, Center: true},
+		AutoFocus: true,
+		DataPath:  filepath.Join(os.Getenv("LOCALAPPDATA"), "Pairwren"),
+		WindowOptions: webview2.WindowOptions{Title: "Pairwren", IconId: 1, Center: true,
+			Width: windowSize(1440, 760, dpi, screenWide), Height: windowSize(900, 520, dpi, screenHigh)},
 	})
 	if w == nil {
 		return false
@@ -83,10 +89,20 @@ func openWindow(url string) bool {
 		on := int32(1)
 		windows.DwmSetWindowAttribute(windows.HWND(hwnd), windows.DWMWA_USE_IMMERSIVE_DARK_MODE, unsafe.Pointer(&on), 4)
 	}
-	w.SetSize(760, 520, webview2.HintMin)
+	w.SetSize(int(min(760*dpi/96, screenWide)), int(min(520*dpi/96, screenHigh)), webview2.HintMin)
 	w.Navigate(url)
 	w.Run()
 	return true
+}
+
+// systemNumber asks Windows for a number, and gives 0 if it does not have it.
+func systemNumber(function string, args ...uintptr) uint {
+	p := windows.NewLazySystemDLL("user32.dll").NewProc(function)
+	if p.Find() != nil {
+		return 0
+	}
+	n, _, _ := p.Call(args...)
+	return uint(int32(n))
 }
 
 var (

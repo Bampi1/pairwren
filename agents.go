@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -21,6 +22,8 @@ const (
 	Claude = "claude"
 	Codex  = "codex"
 )
+
+var both = []string{Claude, Codex}
 
 func displayName(agent string) string {
 	if agent == Codex {
@@ -36,6 +39,12 @@ func other(agent string) string {
 	return Claude
 }
 
+// message is something for an agent to read.
+type message struct {
+	text     string
+	pictures []string // image files
+}
+
 // Turn is one request to one agent.
 type Turn struct {
 	Agent         string
@@ -48,6 +57,18 @@ type Turn struct {
 	Pictures      []string // image files to send with the prompt
 	AllowCommands bool     // Claude only: Codex runs commands inside its own sandbox
 	Extras        bool     // load the user's connectors, plugins and skills too
+
+	// Live gets a way to reach the agent in the middle of the step, and nil once
+	// that is over. The function reports whether it took the message.
+	Live func(send func(message) bool)
+	// Missed gets a message back that came too late after all.
+	Missed func(message)
+}
+
+func (t Turn) live(send func(message) bool) {
+	if t.Live != nil {
+		t.Live(send)
+	}
 }
 
 // Result is what an agent hands back at the end of its turn.
@@ -55,14 +76,51 @@ type Result struct {
 	Text    string
 	Session string
 	Files   []string
+	Views   []view   // pages it showed, as they look in a browser
+	Ideas   []string // what the user could ask for next
 }
 
-// Sink receives progress while a turn runs. kind is "text", "tool" or "limit",
-// which comes with a Limit as JSON.
+// Typing is what an agent is in the middle of. It is shown while it lasts and
+// is not part of the conversation.
+type Typing struct {
+	Agent string `json:"agent"`
+	Text  string `json:"text,omitempty"`  // the message so far
+	File  string `json:"file,omitempty"`  // or the file it is writing
+	Lines int    `json:"lines,omitempty"` // how much of that file there is
+	Tail  string `json:"tail,omitempty"`  // its last lines
+	Doing string `json:"doing,omitempty"` // or a few words on what it is thinking about
+}
+
+// Sink receives progress while a turn runs. kind is "text", "tool", or one of
+// these, which come with JSON: "typing" with a Typing, "limit" with a Limit that
+// the tool reported by itself, and "usage" with one it was asked for at the end.
 type Sink func(kind, text string)
+
+func (s Sink) json(kind string, v any) {
+	raw, _ := json.Marshal(v)
+	s(kind, string(raw))
+}
 
 // Runner runs a turn. Tests swap in a fake.
 type Runner func(ctx context.Context, t Turn, sink Sink) (Result, error)
+
+// errGone means that the session to continue no longer exists. The tools delete
+// old ones by themselves.
+var errGone = errors.New("the earlier session is no longer there")
+
+// limitError means that the account has no usage left for now.
+type limitError struct{ agent, text string }
+
+func (e limitError) Error() string { return e.text }
+
+var limitHit = regexp.MustCompile(`(?i)hit your [a-z0-9 -]*limit|usage limit reached|reached your usage limit|out of (usage )?credits`)
+
+func failed(agent, text string, limited bool) error {
+	if limited || limitHit.MatchString(text) {
+		return limitError{agent, text}
+	}
+	return errors.New(text)
+}
 
 // findAgent looks on PATH, then in the installers' default folders, because a
 // running app does not see PATH changes made after it started.
@@ -92,147 +150,153 @@ func findAgent(agent string) (string, error) {
 	return "", fmt.Errorf("%s is not installed", agent)
 }
 
-var windowsSandboxSetting = regexp.MustCompile(`(?m)^\s*(windows\.)?sandbox\s*=`)
-
-// codexNeedsWindowsSandbox reports whether the user has not picked a Windows
-// sandbox themselves, in which case we ask for the one that needs no admin.
-func codexNeedsWindowsSandbox() bool {
-	if runtime.GOOS != "windows" {
-		return false
-	}
-	dir := os.Getenv("CODEX_HOME")
-	if dir == "" {
-		home, _ := os.UserHomeDir()
-		dir = filepath.Join(home, ".codex")
-	}
-	b, _ := os.ReadFile(filepath.Join(dir, "config.toml"))
-	return !windowsSandboxSetting.Match(b)
-}
-
-// buildArgs never includes prompt text: prompts go through stdin, so nothing a
-// user or model writes can reach a command line.
-func buildArgs(t Turn, windowsSandbox bool) []string {
-	if t.Agent == Claude {
-		args := []string{"-p", "--output-format", "stream-json", "--verbose"}
-		// Every tool's description is sent again with each request the agent makes.
-		// Connectors, skills and unused tools can be many times larger than the
-		// work itself, so they are off unless the user wants them.
-		tools := "Read,Grep,Glob"
-		if t.Write {
-			tools += ",Edit,Write"
-			args = append(args, "--permission-mode", "acceptEdits")
-			if t.AllowCommands {
-				tools += ",Bash,PowerShell"
-				args = append(args, "--allowedTools=Bash,PowerShell")
-			}
-		}
-		if !t.Extras {
-			args = append(args, "--strict-mcp-config", "--disable-slash-commands")
-		}
-		if t.Extras && t.Write {
-			// Questions go through Pairwren, which can show them. See intro.
-			args = append(args, "--disallowedTools=AskUserQuestion")
-		} else {
-			args = append(args, "--tools="+tools)
-		}
-		if t.Model != "" {
-			args = append(args, "--model", t.Model)
-		}
-		if t.Effort != "" {
-			args = append(args, "--effort", t.Effort)
-		}
-		if len(t.Pictures) > 0 {
-			args = append(args, "--input-format", "stream-json")
-		}
-		if t.Session != "" {
-			args = append(args, "--resume", t.Session)
-		}
-		return args
-	}
-	sandbox := "read-only"
-	if t.Write {
-		sandbox = "workspace-write"
-	}
-	args := []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", sandbox}
-	if windowsSandbox {
-		args = append(args, "-c", "windows.sandbox=unelevated")
-	}
-	if !t.Extras {
-		args = append(args, "-c", "features.apps=false", "-c", "features.plugins=false", "-c", "model_auto_compact_token_limit=120000")
-	}
-	if t.Model != "" {
-		args = append(args, "--model", t.Model)
-	}
-	if t.Effort != "" {
-		args = append(args, "-c", "model_reasoning_effort="+t.Effort)
-	}
-	if t.Session != "" {
-		args = append(args, "resume", t.Session)
-	}
-	for _, p := range t.Pictures {
-		args = append(args, "--image="+p)
-	}
-	return append(args, "-")
-}
-
-// leanEnv keeps Claude Code from loading what a step does not need. A long
-// conversation is summed up earlier, because all of it is read at each request.
-func leanEnv() []string {
-	return append(os.Environ(), "ENABLE_CLAUDEAI_MCP_SERVERS=false", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "CLAUDE_CODE_AUTO_COMPACT_WINDOW=120000")
-}
-
+// runCLI runs a turn with the real tools.
 func runCLI(ctx context.Context, t Turn, sink Sink) (Result, error) {
+	if t.Agent == Claude {
+		return runClaude(ctx, t, sink)
+	}
+	return runCodex(ctx, t, sink)
+}
+
+// tool is a running agent that reads and writes lines of JSON.
+type tool struct {
+	cmd    *exec.Cmd
+	in     *lines
+	out    *bufio.Reader
+	stderr tail
+	quiet  *time.Timer // ends a tool that has done its work but does not stop
+}
+
+func startTool(ctx context.Context, t Turn, args, env []string) (*tool, error) {
 	path, err := findAgent(t.Agent)
 	if err != nil {
-		return Result{}, err
+		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, path, buildArgs(t, codexNeedsWindowsSandbox())...)
-	cmd.Dir = t.Dir
-	if t.Agent == Claude && !t.Extras {
-		cmd.Env = leanEnv()
-	}
-	input := t.Prompt
-	if t.Agent == Claude && len(t.Pictures) > 0 {
-		if input, err = claudeInput(t.Prompt, t.Pictures); err != nil {
-			return Result{}, err
-		}
-	}
-	cmd.Stdin = strings.NewReader(input)
-	var stderr tail
-	cmd.Stderr = &stderr
-	prepare(cmd)
-	cmd.Cancel = func() error { return killTree(cmd) }
-	cmd.WaitDelay = 5 * time.Second
-	stdout, err := cmd.StdoutPipe()
+	c := &tool{cmd: exec.CommandContext(ctx, path, args...)}
+	c.cmd.Dir, c.cmd.Env = t.Dir, env // nil means unchanged
+	c.cmd.Stderr = &c.stderr
+	prepare(c.cmd)
+	c.cmd.Cancel = func() error { return killTree(c.cmd) }
+	c.cmd.WaitDelay = 5 * time.Second
+	stdin, err := c.cmd.StdinPipe()
 	if err != nil {
-		return Result{}, err
+		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
-		return Result{}, err
+	stdout, err := c.cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
 	}
-	p := parser{agent: t.Agent, sink: sink}
-	p.res.Session = t.Session
-	readErr := p.read(stdout)
-	waitErr := cmd.Wait()
-	if ctx.Err() != nil {
-		return p.res, ctx.Err()
+	if err := c.cmd.Start(); err != nil {
+		return nil, err
 	}
-	if p.failure != "" {
-		return p.res, errors.New(p.failure)
-	}
-	if waitErr != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return p.res, errors.New(msg)
+	c.in, c.out = writeLines(stdin), bufio.NewReader(stdout)
+	return c, nil
+}
+
+// each calls f for every line of JSON until the tool ends.
+func (c *tool) each(f func([]byte)) error {
+	for {
+		line, err := c.out.ReadBytes('\n')
+		if line = bytes.TrimSpace(line); len(line) > 0 && line[0] == '{' {
+			f(line)
 		}
-		return p.res, waitErr
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
 	}
-	if readErr != nil {
-		return p.res, readErr
+}
+
+// How long a tool that is done may take to say how much it used, and to end.
+// Tests lower them.
+var (
+	answerFor = 8 * time.Second
+	quietFor  = 45 * time.Second
+)
+
+// idle is told after each line whether the work is finished. If it is, the tool
+// should soon end by itself.
+func (c *tool) idle(finished bool) {
+	switch {
+	case c.quiet == nil && finished:
+		c.quiet = time.AfterFunc(quietFor, func() { killTree(c.cmd) })
+	case c.quiet != nil && finished:
+		c.quiet.Reset(quietFor)
+	case c.quiet != nil:
+		c.quiet.Stop()
 	}
-	if !p.done {
-		return p.res, fmt.Errorf("%s ended without finishing its turn", displayName(t.Agent))
+}
+
+// wait returns once the tool has ended. An error has the tool's own words.
+func (c *tool) wait() error {
+	if c.quiet != nil {
+		defer c.quiet.Stop()
 	}
-	return p.res, nil
+	err := c.cmd.Wait()
+	c.in.close()
+	if msg := strings.TrimSpace(c.stderr.String()); err != nil && msg != "" {
+		return errors.New(msg)
+	}
+	return err
+}
+
+// lines writes to a tool without making the caller wait for it.
+type lines struct {
+	mu     sync.Mutex
+	more   *sync.Cond
+	queue  []string
+	closed bool
+}
+
+func writeLines(w io.WriteCloser) *lines {
+	l := &lines{}
+	l.more = sync.NewCond(&l.mu)
+	go func() {
+		defer w.Close()
+		for {
+			l.mu.Lock()
+			for len(l.queue) == 0 && !l.closed {
+				l.more.Wait()
+			}
+			if len(l.queue) == 0 {
+				l.mu.Unlock()
+				return
+			}
+			next := l.queue[0]
+			l.queue = l.queue[1:]
+			l.mu.Unlock()
+			if _, err := io.WriteString(w, next+"\n"); err != nil {
+				l.close()
+				return
+			}
+		}
+	}()
+	return l
+}
+
+func (l *lines) send(line string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return false
+	}
+	l.queue = append(l.queue, line)
+	l.more.Signal()
+	return true
+}
+
+func (l *lines) sendJSON(v any) bool {
+	raw, err := json.Marshal(v)
+	return err == nil && l.send(string(raw))
+}
+
+func (l *lines) close() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.closed = true
+	l.more.Signal()
 }
 
 // tail keeps the last few KB written to it.
@@ -247,195 +311,15 @@ func (t *tail) Write(p []byte) (int, error) {
 }
 func (t *tail) String() string { return string(t.b) }
 
-type parser struct {
-	agent   string
-	sink    Sink
-	res     Result
-	failure string
-	done    bool
+// typist passes on what an agent is typing, but not more often than anyone can see.
+type typist struct {
+	sink Sink
+	last time.Time
 }
 
-func (p *parser) read(r io.Reader) error {
-	br := bufio.NewReader(r)
-	for {
-		line, err := br.ReadBytes('\n')
-		if line = bytes.TrimSpace(line); len(line) > 0 && line[0] == '{' {
-			if p.agent == Claude {
-				p.claude(line)
-			} else {
-				p.codex(line)
-			}
-		}
-		if err == io.EOF {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-	}
-}
-
-func (p *parser) addFile(f string) {
-	if f == "" {
-		return
-	}
-	for _, have := range p.res.Files {
-		if have == f {
-			return
-		}
-	}
-	p.res.Files = append(p.res.Files, f)
-}
-
-func (p *parser) claude(line []byte) {
-	var e struct {
-		Type    string          `json:"type"`
-		Parent  *string         `json:"parent_tool_use_id"`
-		Session string          `json:"session_id"`
-		IsError bool            `json:"is_error"`
-		Subtype string          `json:"subtype"`
-		Result  string          `json:"result"`
-		Errors  []string        `json:"errors"`
-		Message json.RawMessage `json:"message"`
-		Denials []struct {
-			Tool string `json:"tool_name"`
-		} `json:"permission_denials"`
-		Limits struct {
-			Windows struct {
-				FiveHour *struct {
-					Used   float64 `json:"utilization"` // 0 to 1
-					Resets int64   `json:"resetsAt"`
-				} `json:"five_hour"`
-			} `json:"unifiedWindows"`
-		} `json:"rate_limit_info"`
-	}
-	if json.Unmarshal(line, &e) != nil {
-		return
-	}
-	switch e.Type {
-	case "rate_limit_event":
-		if w := e.Limits.Windows.FiveHour; w != nil {
-			raw, _ := json.Marshal(Limit{Percent: w.Used * 100, Resets: w.Resets})
-			p.sink("limit", string(raw))
-		}
-	case "assistant":
-		if e.Parent != nil {
-			return // a subagent's inner steps
-		}
-		var m struct {
-			Content []struct {
-				Type  string         `json:"type"`
-				Text  string         `json:"text"`
-				Name  string         `json:"name"`
-				Input map[string]any `json:"input"`
-			} `json:"content"`
-		}
-		if json.Unmarshal(e.Message, &m) != nil {
-			return
-		}
-		for _, c := range m.Content {
-			switch c.Type {
-			case "text":
-				if strings.TrimSpace(c.Text) != "" {
-					p.sink("text", c.Text)
-				}
-			case "tool_use":
-				detail := ""
-				for _, k := range []string{"file_path", "notebook_path", "command", "pattern", "query", "url", "description"} {
-					if s, ok := c.Input[k].(string); ok && s != "" {
-						detail = s
-						break
-					}
-				}
-				if c.Name == "Edit" || c.Name == "Write" || c.Name == "NotebookEdit" {
-					p.addFile(detail)
-				}
-				p.sink("tool", strings.TrimSpace(c.Name+"  "+detail))
-			}
-		}
-	case "result":
-		p.done = true
-		p.res.Session, p.res.Text = e.Session, e.Result
-		if e.IsError {
-			p.failure = e.Result
-			if p.failure == "" {
-				p.failure = strings.Join(e.Errors, "\n")
-			}
-			if p.failure == "" {
-				p.failure = "Claude stopped with an error: " + e.Subtype
-			}
-		}
-		for _, d := range e.Denials {
-			p.sink("tool", "Not allowed: "+d.Tool)
-		}
-	}
-}
-
-func (p *parser) codex(line []byte) {
-	var e struct {
-		Type    string `json:"type"`
-		Thread  string `json:"thread_id"`
-		Message string `json:"message"`
-		Error   struct {
-			Message string `json:"message"`
-		} `json:"error"`
-		Item struct {
-			Type    string `json:"type"`
-			Text    string `json:"text"`
-			Command string `json:"command"`
-			Message string `json:"message"`
-			Query   string `json:"query"`
-			Tool    string `json:"tool"`
-			Status  string `json:"status"`
-			Changes []struct {
-				Path string `json:"path"`
-				Kind string `json:"kind"`
-			} `json:"changes"`
-		} `json:"item"`
-	}
-	if json.Unmarshal(line, &e) != nil {
-		return
-	}
-	switch e.Type {
-	case "thread.started":
-		p.res.Session = e.Thread
-	case "turn.completed":
-		p.done, p.failure = true, "" // earlier errors were retried successfully
-	case "turn.failed":
-		p.failure = e.Error.Message
-		if p.failure == "" {
-			p.failure = "ChatGPT's turn failed"
-		}
-	case "error":
-		p.failure = e.Message
-	case "item.started":
-		if e.Item.Type == "command_execution" {
-			p.sink("tool", "Run  "+e.Item.Command)
-		}
-	case "item.completed":
-		switch e.Item.Type {
-		case "agent_message":
-			p.res.Text = e.Item.Text
-			p.sink("text", e.Item.Text)
-		case "command_execution":
-			if e.Item.Status == "declined" {
-				p.sink("tool", "Not allowed: "+e.Item.Command)
-			}
-		case "file_change":
-			for _, c := range e.Item.Changes {
-				if e.Item.Status == "failed" {
-					p.sink("tool", "Edit failed  "+c.Path)
-					continue
-				}
-				p.addFile(c.Path)
-				p.sink("tool", "Edit ("+c.Kind+")  "+c.Path)
-			}
-		case "web_search":
-			p.sink("tool", "Search  "+e.Item.Query)
-		case "mcp_tool_call", "tool_call":
-			p.sink("tool", "Tool  "+e.Item.Tool)
-		case "error":
-			p.sink("tool", "Note: "+e.Item.Message)
-		}
+func (t *typist) show(v func() Typing) {
+	if now := time.Now(); now.Sub(t.last) >= 70*time.Millisecond {
+		t.last = now
+		t.sink.json("typing", v())
 	}
 }

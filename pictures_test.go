@@ -58,25 +58,20 @@ func TestShowStaysInProject(t *testing.T) {
 	for name, want := range map[string]bool{"ok.png": true, "logo.svg": true, filepath.Join(dir, "ok.png"): true,
 		"fake.png": false, "missing.png": false, "link.png": false, filepath.Join(outside, "secret.png"): false,
 		"../" + filepath.Base(outside) + "/secret.png": false} {
-		if _, _, err := e.pictures.show(bg, dir, showing{path: name}); (err == nil) != want {
+		if _, _, err := e.pictures.file(dir, name); (err == nil) != want {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, _, err := e.pictures.show(bg, dir, showing{page: true, path: "ok.png"}); err == nil {
+	if _, err := e.look(bg, &workplace{dir: dir}, Claude, "ok.png"); err == nil {
 		t.Error("opened something that is not a page")
 	}
 }
 
 func TestPicturesReachBothAgents(t *testing.T) {
 	f := &fake{replies: []string{"plan", "fine", "Built.\nSHOW PICTURE: art.png\nSHOW PICTURE: art.png", "VERDICT: APPROVED\nSHOW PICTURE: ../x.png"}}
-	run := func(ctx context.Context, tn Turn, sink Sink) (Result, error) {
-		res, err := f.run(ctx, tn, sink)
-		sink("text", res.Text)
-		return res, err
-	}
-	e := withStores(t, run)
 	s := planned()
 	s.Dir = t.TempDir()
+	e := withStores(t, f.builds(s.Dir))
 	os.WriteFile(filepath.Join(s.Dir, "art.png"), testPNG(color.Black), 0o644)
 	id, err := e.pictures.add(testPNG(color.White), false)
 	if err != nil {
@@ -100,7 +95,7 @@ func TestPicturesReachBothAgents(t *testing.T) {
 		t.Error("the picture was not mentioned")
 	}
 	shown := 0
-	for _, ev := range e.since(0) {
+	for _, ev := range history(e) {
 		if ev.Type == "picture" {
 			shown++
 		}
@@ -114,11 +109,7 @@ func TestPicturesReachBothAgents(t *testing.T) {
 }
 
 func TestPictureArgs(t *testing.T) {
-	c := strings.Join(buildArgs(Turn{Agent: Claude, Pictures: []string{"p.png"}}, false), " ")
-	if !strings.HasSuffix(c, "--input-format stream-json") || strings.Contains(c, "p.png") {
-		t.Error(c)
-	}
-	x := strings.Join(buildArgs(Turn{Agent: Codex, Pictures: []string{"p.png", "q.png"}, Session: "s"}, false), " ")
+	x := strings.Join(codexExecArgs(Turn{Agent: Codex, Pictures: []string{"p.png", "q.png"}, Session: "s"}, false), " ")
 	if !strings.HasSuffix(x, "resume s --image=p.png --image=q.png -") {
 		t.Error(x)
 	}
@@ -188,7 +179,7 @@ func TestEngineUndo(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if end := runToEnd(t, e, s); !end.Undo {
+	if end := runToEnd(t, e, s); end.Build == "" {
 		t.Fatalf("%+v", end)
 	}
 	undo()
@@ -205,41 +196,9 @@ func TestEngineUndo(t *testing.T) {
 	if !strings.Contains(prompts[seen], "The user undid your last build") || !strings.Contains(prompts[seen+1], "- a") {
 		t.Error("the agents were not told")
 	}
-	if end := finish(t, e); !end.Undo {
+	if end := finish(t, e); end.Build == "" {
 		t.Errorf("a stopped build cannot be undone: %+v", end)
 	}
 	undo()
 	same(t, "undo after stop", read(t, dir), map[string]string{"a": "1"})
-}
-
-// Uses a real browser. Run with PAIRWREN_REAL_PAGE=1.
-func TestRealPage(t *testing.T) {
-	if os.Getenv("PAIRWREN_REAL_PAGE") == "" {
-		t.Skip("set PAIRWREN_REAL_PAGE to run")
-	}
-	hits := make(chan string, 100)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits <- r.URL.Path }))
-	defer srv.Close()
-	dir := filepath.Join(t.TempDir(), "my page #1 & 50%")
-	write(t, dir, map[string]string{"in.html": `<body style="margin:0;background:#ff0000"><img src="` + srv.URL + `/img"><script>
-document.body.style.background='#00ff00';fetch('` + srv.URL + `/fetch').catch(()=>{});navigator.sendBeacon('` + srv.URL + `/beacon','x')</script>`})
-	data, err := photograph(bg, filepath.Join(dir, "in.html"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	img, err := png.Decode(bytes.NewReader(data))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r, g, b, _ := img.At(img.Bounds().Dx()/2, 300).RGBA(); r != 0 || g != 0xffff || b != 0 {
-		t.Errorf("colour %x %x %x: the script did not run", r, g, b)
-	}
-	if img.Bounds().Dx() != 1280 {
-		t.Error(img.Bounds())
-	}
-	select {
-	case p := <-hits:
-		t.Error("the page reached the network:", p)
-	default:
-	}
 }

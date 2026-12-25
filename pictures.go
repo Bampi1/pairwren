@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -10,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -127,7 +125,7 @@ func claudeInput(prompt string, files []string) (string, error) {
 		content = append(content, block{Type: "image", Source: &source{"base64", http.DetectContentType(data), base64.StdEncoding.EncodeToString(data)}})
 	}
 	raw, err := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}})
-	return string(raw) + "\n", err
+	return string(raw), err
 }
 
 // showing is a request from an agent to show the user something.
@@ -170,27 +168,52 @@ func inProject(dir, name string) (*os.File, string, error) {
 	return f, filepath.ToSlash(filepath.Clean(name)), err
 }
 
-// show turns a request into a stored picture. It returns the id and a caption.
-func (p *pictures) show(ctx context.Context, dir string, s showing) (string, string, error) {
-	f, name, err := inProject(dir, s.path)
+// file stores a picture that is in the project. It returns the id and the path.
+func (p *pictures) file(dir, path string) (string, string, error) {
+	f, name, err := inProject(dir, path)
 	if err != nil {
-		return "", s.path, errors.New("the file is not in the project folder")
+		return "", path, errNotInProject
 	}
 	defer f.Close()
-	var data []byte
-	if s.page {
-		if ext := strings.ToLower(filepath.Ext(name)); ext != ".html" && ext != ".htm" {
-			return "", name, errors.New("it is not an HTML page")
-		}
-		data, err = photograph(ctx, filepath.Join(dir, filepath.FromSlash(name)))
-	} else {
-		data, err = io.ReadAll(io.LimitReader(f, maxPictureBytes+1))
-	}
+	data, err := io.ReadAll(io.LimitReader(f, maxPictureBytes+1))
 	if err != nil {
 		return "", name, err
 	}
-	id, err := p.add(data, !s.page)
+	id, err := p.add(data, true)
 	return id, name, err
+}
+
+var errNotInProject = errors.New("the file is not in the project folder")
+
+// keep copies a picture to where a saved conversation finds it again.
+func (p *pictures) keep(id, dir string) {
+	file, _, ok := p.find(id)
+	if !ok || os.MkdirAll(dir, 0o700) != nil {
+		return
+	}
+	if raw, err := os.ReadFile(file); err == nil {
+		os.WriteFile(filepath.Join(dir, id), raw, 0o600)
+	}
+}
+
+var pictureID = regexp.MustCompile(`^[a-z0-9]{26}\.(png|jpg|gif|webp|svg)$`)
+
+// adopt makes the pictures of a saved conversation available again.
+func (p *pictures) adopt(dir string) {
+	files, _ := os.ReadDir(dir)
+	for _, f := range files {
+		id := f.Name()
+		if _, _, known := p.find(id); known || !pictureID.MatchString(id) {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, id))
+		if err != nil || os.WriteFile(filepath.Join(p.dir, id), raw, 0o600) != nil {
+			continue
+		}
+		p.mu.Lock()
+		p.ids[id] = webType(id)
+		p.mu.Unlock()
+	}
 }
 
 // findBrowser looks for a browser that can take a picture of a page. Edge is
@@ -213,49 +236,4 @@ func findBrowser() string {
 		}
 	}
 	return ""
-}
-
-func browserArgs(profile, out, page string) []string {
-	return []string{
-		"--headless", "--screenshot=" + out, "--window-size=1280,800", "--hide-scrollbars",
-		"--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-gpu",
-		// Nobody has looked at this page yet, so it gets no network: a page
-		// cannot send anything from the project out.
-		"--host-resolver-rules=MAP * ~NOTFOUND", "--proxy-server=127.0.0.1:9", "--proxy-bypass-list=<-loopback>",
-		"--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-background-networking",
-		"--virtual-time-budget=4000", page,
-	}
-}
-
-// photograph opens a page in a hidden browser and returns a picture of it.
-func photograph(ctx context.Context, file string) ([]byte, error) {
-	browser := findBrowser()
-	if browser == "" {
-		return nil, errors.New("Microsoft Edge was not found")
-	}
-	tmp, err := os.MkdirTemp("", "pairwren-page-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(tmp)
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	slashed := filepath.ToSlash(file)
-	if !strings.HasPrefix(slashed, "/") {
-		slashed = "/" + slashed // C:/x becomes /C:/x
-	}
-	out := filepath.Join(tmp, "page.png")
-	cmd := exec.CommandContext(ctx, browser, browserArgs(filepath.Join(tmp, "profile"), out, (&url.URL{Scheme: "file", Path: slashed}).String())...)
-	prepare(cmd)
-	cmd.Cancel = func() error { return killTree(cmd) }
-	cmd.WaitDelay = 2 * time.Second
-	runErr := cmd.Run()
-	data, err := os.ReadFile(out)
-	if err != nil {
-		if runErr != nil {
-			return nil, fmt.Errorf("the browser could not take a picture (%w)", runErr)
-		}
-		return nil, errors.New("the browser could not take a picture")
-	}
-	return data, nil
 }
