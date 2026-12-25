@@ -28,9 +28,11 @@ const (
 		"SHOW PAGE: index.html (Pairwren opens this HTML page in a browser and shows the user a picture of it)\n" +
 		"SHOW PICTURE: images/logo.png (an existing PNG, JPEG, GIF, WebP or SVG file)\n" +
 		"When you build or change something with an HTML page, show the page when you are done. Pairwren then also tells you if the browser reports errors, " +
-		"so do not test pages in a browser yourself. The user plays with the page in Pairwren's preview, and may also open it by double-clicking the file. " +
+		"so do not test pages in a browser yourself, and leave that out of your report. The user plays with the page in Pairwren's preview, and may also open it by double-clicking the file. " +
 		"So unless the project has its own server or build, use classic scripts instead of ES modules, and do not fetch local files. " +
 		"The preview has no internet access apart from well-known libraries and fonts.\n\n"
+
+	report = "Finish with a short report for the user in plain words, at most six lines: what they have now, how to use it, and anything important that you could not check." + ideas
 
 	ideas = " Then add up to three lines that start with NEXT: and suggest what the user could ask for next, each in a few words the user could send as they are, such as NEXT: Add a high score list"
 )
@@ -50,20 +52,33 @@ func intro(self string) string {
 			displayName(other(self))) + pictureRules
 }
 
+// reminder replaces the intro for an agent that has it in its session.
+const reminder = "The rules from earlier in this conversation still apply, including ASK USER:, ASK PARTNER:, SHOW PAGE: and SHOW PICTURE:.\n\n"
+
+// brief is what an agent has to know before a task.
+func (e *Engine) brief(ctx context.Context, s Settings, agent string) string {
+	at := e.workplace(ctx, s)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if id := at.sessions[agent]; id != "" && id == e.briefed[agent] {
+		return reminder
+	}
+	return intro(agent)
+}
+
 func (e *Engine) build(ctx context.Context, s Settings, task string) (string, error) {
 	lead, partner := s.Lead, other(s.Lead)
 	leadName, partnerName := displayName(lead), displayName(partner)
 	request := quote("The user's request", task)
 
-	const report = "Finish with a short report, at most eight lines: what you changed, what you tested, and what you could not test." + ideas
-	job := intro(lead) + "You lead this task." + request + "Look at what you need in the project, then do the work in the project folder. " + report
-	reviewer := intro(partner) + leadName + " leads this task and you review it." + request
+	job := e.brief(ctx, s, lead) + "You lead this task." + request + "Look at what you need in the project, then do the work in the project folder. " + report
+	briefed := s.PlanFirst // the reviewer
 	if s.PlanFirst {
 		brief, err := e.checkedPlan(ctx, s, lead, partner, request)
 		if err != nil {
 			return e.takeOver(ctx, s, request, "", err)
 		}
-		job, reviewer = brief+report, ""
+		job = brief + report
 	}
 	work, err := e.work(ctx, s, lead, "Build", job)
 	if err != nil {
@@ -73,7 +88,7 @@ func (e *Engine) build(ctx context.Context, s Settings, task string) (string, er
 		if limit == 0 || round == 1 && e.nothingToReview(ctx) {
 			// Only a message that the lead has not seen yet is left to handle.
 			for e.hasNotes(lead) {
-				if work, err = e.work(ctx, s, lead, "Continue", "The user added something. Take care of it. Finish by saying what you changed, in at most eight lines."+ideas); err != nil {
+				if work, err = e.work(ctx, s, lead, "Continue", "The user added something. Take care of it. Finish by telling the user in plain words what you changed, in at most six lines."+ideas); err != nil {
 					return e.takeOver(ctx, s, request, "", err)
 				}
 			}
@@ -83,6 +98,10 @@ func (e *Engine) build(ctx context.Context, s Settings, task string) (string, er
 				}
 				return leadName + " is done.", nil
 			}
+		}
+		reviewer := ""
+		if !briefed {
+			reviewer, briefed = e.brief(ctx, s, partner)+leadName+" leads this task and you review it."+request, true
 		}
 		review, err := e.turn(ctx, s, partner, reviewTitle(round, limit),
 			reviewer+leadName+" has done this work:"+quote(leadName+"'s report", work.Text)+e.whatChanged(ctx, s, work)+e.whatItLooksLike(partner, work.Views)+
@@ -96,7 +115,6 @@ func (e *Engine) build(ctx context.Context, s Settings, task string) (string, er
 		if err != nil {
 			return "", err
 		}
-		reviewer = "" // from now on it is in the reviewer's session
 		// A message from the user that the lead has not seen always gets handled,
 		// even after an approval or at the limit.
 		if e.hasNotes(lead) && (approved(review.Text) || round == limit) {
@@ -108,7 +126,7 @@ func (e *Engine) build(ctx context.Context, s Settings, task string) (string, er
 		}
 		notes := partnerName + " reviewed your work:" + quote(partnerName+"'s review", review.Text)
 		work, err = e.work(ctx, s, lead, "Fix", notes+
-			"Fix the points you agree with. For any you disagree with, say why in a line. Finish by saying what you changed, in at most eight lines."+ideas)
+			"Fix the points you agree with. For any you disagree with, say why in a line. Finish by telling the user in plain words what you changed, in at most six lines."+ideas)
 		if err != nil {
 			return e.takeOver(ctx, s, request, notes, err)
 		}
@@ -234,7 +252,7 @@ func (e *Engine) takeOver(ctx context.Context, s Settings, request, notes string
 	if !strings.EqualFold(strings.TrimSpace(answer), yes) {
 		e.tell(partner, "The user says: "+answer)
 	}
-	brief := intro(partner) + leadName + " worked on this task and has now reached its usage limit, so you take it over." + request
+	brief := e.brief(ctx, s, partner) + leadName + " worked on this task and has now reached its usage limit, so you take it over." + request
 	if said := e.said(s.Lead, 4000); said != "" {
 		brief += "What " + leadName + " said about it so far:" + quote(leadName, said)
 	}
@@ -248,8 +266,7 @@ func (e *Engine) takeOver(ctx context.Context, s Settings, request, notes string
 			brief += "It has not changed any files yet.\n\n"
 		}
 	}
-	_, err = e.work(ctx, s, partner, "Take over", brief+"Look at what is there and finish the job in the project folder. Nobody reviews it after you, so check it yourself. "+
-		"Finish with a short report, at most eight lines: what you changed, what you tested, and what you could not test."+ideas)
+	_, err = e.work(ctx, s, partner, "Take over", brief+"Look at what is there and finish the job in the project folder. Nobody reviews it after you, so check it yourself. "+report)
 	if err != nil {
 		return "", err
 	}
@@ -273,12 +290,12 @@ func (e *Engine) said(agent string, most int) string {
 // lead's next prompt.
 func (e *Engine) checkedPlan(ctx context.Context, s Settings, lead, partner, request string) (string, error) {
 	leadName, partnerName := displayName(lead), displayName(partner)
-	plan, err := e.turn(ctx, s, lead, "Plan", intro(lead)+"You lead this task."+request+
+	plan, err := e.turn(ctx, s, lead, "Plan", e.brief(ctx, s, lead)+"You lead this task."+request+
 		"Look at the project and write a short plan, at most 15 lines. Do not change any files yet.", false)
 	if err != nil {
 		return "", err
 	}
-	critique, err := e.turn(ctx, s, partner, "Check the plan", intro(partner)+leadName+" leads this task and you review it."+request+
+	critique, err := e.turn(ctx, s, partner, "Check the plan", e.brief(ctx, s, partner)+leadName+" leads this task and you review it."+request+
 		"Here is the plan:"+quote(leadName+"'s plan", plan.Text)+
 		"Look at the project and say what is wrong, risky or missing in the plan. If it is good, say so in one line. Do not change any files.", false)
 	var out limitError
@@ -306,14 +323,14 @@ func (e *Engine) discussion(ctx context.Context, s Settings, task string) (strin
 	rounds := max(s.Rounds, 1)
 	request := quote("The user's request", task)
 	rules := "This is a discussion: do not change any files."
-	last, err := e.turn(ctx, s, lead, "Opening view", intro(lead)+rules+request+"Give your view.", false)
+	last, err := e.turn(ctx, s, lead, "Opening view", e.brief(ctx, s, lead)+rules+request+"Give your view.", false)
 	if err != nil {
 		return "", err
 	}
 	for round := 1; round <= rounds; round++ {
 		prompt := displayName(lead) + " says:" + quote(displayName(lead), last.Text) + "Reply: what do you agree with, what would you change, and why?"
 		if round == 1 {
-			prompt = intro(partner) + rules + request + prompt
+			prompt = e.brief(ctx, s, partner) + rules + request + prompt
 		}
 		if last, err = e.turn(ctx, s, partner, "Reply", prompt, false); err != nil {
 			return "", err

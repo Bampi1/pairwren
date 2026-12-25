@@ -147,7 +147,7 @@ code,pre,.tools li,.mono{font-family:var(--mono);font-size:12.5px}
 .version img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}
 .version .body{padding:12px 14px 4px;font-size:14px;flex:1;max-height:230px;overflow:auto}
 .version:not(:has(nav)) .body{padding-bottom:14px}
-.versions>h3{font:600 17px/1.4 var(--display);margin:0 0 4px}.versions>p{margin:0 0 12px}
+.versions{--c:var(--dim)}.versions>h3{font:600 17px/1.4 var(--display);margin:0 0 4px}.versions>p{margin:0 0 12px}
 .version h3{margin:0 0 4px;font-size:15px;display:flex;align-items:center;gap:8px}
 .version nav{display:flex;gap:8px;padding:10px 14px 14px}.version nav button{flex:1;text-align:center}
 .version.won{border-color:var(--c);box-shadow:0 0 0 1px var(--c)}.version.lost{opacity:.55}

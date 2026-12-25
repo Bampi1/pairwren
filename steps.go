@@ -199,12 +199,15 @@ func (e *Engine) step(ctx context.Context, s Settings, agent, title, prompt stri
 	}
 	res, err := e.run(ctx, t, sink)
 	if errors.Is(err, errGone) && t.Session != "" {
-		t.Session, t.Prompt = "", e.recap()+t.Prompt
+		t.Session, t.Prompt = "", e.recap()+strings.Replace(t.Prompt, reminder, intro(agent), 1)
 		res, err = e.run(ctx, t, sink)
 	}
 	if res.Session != "" {
 		e.mu.Lock()
 		at.sessions[agent] = res.Session
+		if err == nil && strings.Contains(t.Prompt, intro(agent)) || t.Session != "" && t.Session == e.briefed[agent] {
+			e.briefed[agent] = res.Session
+		}
 		e.keepState()
 		e.mu.Unlock()
 	}
@@ -261,11 +264,11 @@ var (
 	askLine    = regexp.MustCompile(`(?m)^[ \t*_>#]*ASK (USER|PARTNER):[ \t*_]*`)
 	optionLine = regexp.MustCompile(`^\s*(?:[-*•]|\d+[.)])\s+(.+)$`)
 	ideaLine   = regexp.MustCompile(`(?m)^[ \t*_>#-]*NEXT:[ \t*_]*(.*?)[ \t*_]*\r?$\n?`)
-	markLine   = regexp.MustCompile(`(?m)^[ \t*_>#-]*(ASK|SHOW|NEXT|VERDICT)\b[^\n]*(?s:.*)`)
+	markLine   = regexp.MustCompile(`(?m)^[ \t*_>#-]*(?:(?:SHOW|NEXT|VERDICT)\b.*\n?|ASK\b(?s:.*)|(?:SH|NE|VE|AS)[A-Z]*\z)`)
 )
 
-// hideMarks leaves out what is meant for Pairwren while a message is typed.
-// These lines come last, and get their own place once the message is complete.
+// hideMarks leaves out what is meant for Pairwren while a message is typed. It
+// gets its own place once the message is complete.
 func hideMarks(text string) string { return strings.TrimSpace(markLine.ReplaceAllString(text, "")) }
 
 // splitIdeas takes the suggestions for what to do next out of a report.

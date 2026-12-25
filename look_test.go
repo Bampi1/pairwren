@@ -242,7 +242,8 @@ func TestIdeas(t *testing.T) {
 	if text, ideas := splitIdeas("What is NEXT: nothing"); ideas != nil || text != "What is NEXT: nothing" {
 		t.Errorf("%q %q", text, ideas)
 	}
-	for in, want := range map[string]string{"Hi\n\nNEXT: Add so": "Hi", "Hi\nSHOW PAGE: x\nVERD": "Hi", "Hi, I SHOW you": "Hi, I SHOW you", "ASK USER: Which": "", "Hi\nNEX": "Hi\nNEX"} {
+	for in, want := range map[string]string{"Hi\n\nNEXT: Add so": "Hi", "Hi\nSHOW PAGE: x\nVERD": "Hi", "Hi, I SHOW you": "Hi, I SHOW you", "ASK USER: Which\n- a": "", "Hi\nNEX": "Hi",
+		"SHOW PAGE: x\n\nIt is ready.\nNEXT: a\n": "It is ready.", "Hi\nAsk": "Hi\nAsk", "Hi\nNEW": "Hi"} {
 		if got := hideMarks(in); got != want {
 			t.Errorf("%q gave %q", in, got)
 		}

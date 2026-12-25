@@ -38,6 +38,56 @@ func TestShortBuildByDefault(t *testing.T) {
 	}
 }
 
+func TestRulesOncePerConversation(t *testing.T) {
+	f := &fake{}
+	s := defaultSettings()
+	s.Dir = t.TempDir()
+	lost := false
+	run := f.builds(s.Dir)
+	e := withStores(t, func(ctx context.Context, x Turn, sink Sink) (Result, error) {
+		if lost && x.Session != "" {
+			return Result{}, errGone
+		}
+		return run(ctx, x, sink)
+	})
+	e.chats = &chatStore{filepath.Join(t.TempDir(), "chats")}
+	build := func(e *Engine, name string, full bool) {
+		t.Helper()
+		from := len(f.turns)
+		f.replies = append(slices.Clone(f.replies), "built", "VERDICT: APPROVED")
+		if end := runToEnd(t, e, s); !end.OK || len(f.turns) != from+2 {
+			t.Fatalf("%s: %+v after %d turns", name, end, len(f.turns)-from)
+		}
+		for _, x := range f.turns[from:] {
+			if p := x.Prompt; strings.Count(p, "You are "+displayName(x.Agent)) != map[bool]int{true: 1}[full] || strings.Contains(p, reminder) == full {
+				t.Errorf("%s: %s got\n%s", name, x.Agent, p)
+			}
+		}
+	}
+	build(e, "first", true)
+	build(e, "second", false)
+	s.PlanFirst = true
+	from := len(f.turns)
+	f.replies = append(slices.Clone(f.replies), "the plan", "good", "built", "VERDICT: APPROVED")
+	runToEnd(t, e, s)
+	for i, want := range []bool{true, true, false, false} { // once in a run is enough
+		if got := strings.Contains(f.turns[from+i].Prompt, reminder); got != want {
+			t.Errorf("step %d of a build with a plan: %v", i+1, got)
+		}
+	}
+	s.PlanFirst = false
+	lost = true
+	build(e, "after the tools lost it", true)
+	lost = false
+	id := e.currentChat()
+	e = restart(t, e, run)
+	if _, err := e.OpenChat(id); err != nil {
+		t.Fatal(err)
+	}
+	build(e, "opened again", true) // a newer version may have other rules
+	build(e, "and then", false)
+}
+
 func TestLeanArgs(t *testing.T) {
 	has := func(x Turn, want string) bool {
 		args := claudeArgs(x)

@@ -140,7 +140,7 @@ important, still use Git or keep a backup.
 
 ## Where things are kept
 
-Everything stays on your PC, in `%LOCALAPPDATA%\Pairwren`:
+What Pairwren keeps is on your PC, in `%LOCALAPPDATA%\Pairwren`:
 
 | Folder | Contents |
 |---|---|
