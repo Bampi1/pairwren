@@ -75,8 +75,9 @@ account in the meantime.
 ## Talking to them
 
 **They can ask you.** The run waits while a question is open. Pick a suggested
-answer, type your own, or choose **You decide**. The taskbar button lights up if
-Pairwren is in the background.
+answer, type your own, or choose **You decide**. If Pairwren is in the background,
+its taskbar button lights up and you hear a short chirp, which you can turn off in
+**Settings**.
 
 **They can ask each other** in the middle of a step. An agent can stop for at most
 three questions per step.
