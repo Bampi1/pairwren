@@ -3,37 +3,6 @@ on: [push]
 permissions:
   contents: read
 jobs:
-  nasty:
-    strategy: { fail-fast: false, matrix: { fix: [with] } }
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with: { go-version-file: go.mod }
-      - shell: bash
-        run: |
-          cp rig/diag_test.go zz_diag_test.go
-          if [ ${{ matrix.fix }} = without ]; then
-            sed -i "s/; sandbox allow-scripts allow-same-origin allow-forms allow-pointer-lock//" preview.go
-            sed -i "s/call(request, putState, 2)/_ = request/; s/^\tputState = 7.*//" camera_windows.go
-            grep -c sandbox preview.go || true; grep -n "_ = request" camera_windows.go
-          fi
-          go vet . && go test -c -o pairwren.test.exe .
-      - shell: powershell
-        run: |
-          Set-DisplayResolution -Width 1920 -Height 1080 -Force
-          (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
-          $w = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "$pwd\rig\watch.ps1", "$pwd\seen", '75'
-          Start-Sleep 5
-          $env:DIAG_NASTY = '1'
-          .\pairwren.test.exe '-test.run' TestDiagNasty '-test.v' '-test.count=1' '-test.timeout=100s'
-          Wait-Process -Id $w.Id -Timeout 80
-        timeout-minutes: 4
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: seen-${{ matrix.fix }}
-          path: seen
   camera:
     runs-on: windows-latest
     steps:
@@ -41,86 +10,9 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod }
       - run: go vet ./...
+      - run: go test -count=1 -v -timeout 200s -run "TestRealBrowserStaysHome" .
+        env: { PAIRWREN_REAL_PAGE: "1" }
+        timeout-minutes: 3
       - run: go test -count=1 -v -timeout 200s -run "TestRealPage" .
         env: { PAIRWREN_REAL_PAGE: "1" }
         timeout-minutes: 5
-  noedge:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with: { go-version-file: go.mod }
-      - run: ./build.sh
-        shell: bash
-      - shell: powershell
-        run: |
-          Set-DisplayResolution -Width 1920 -Height 1080 -Force
-          $a = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
-          New-Item $a -Force | Out-Null
-          Set-ItemProperty $a -Name 'Pairwren.exe' -Value '--remote-debugging-port=0'
-          Get-Process msedge, chrome -ErrorAction SilentlyContinue | Stop-Process -Force
-          Rename-Item 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' msedge.off
-          Rename-Item 'C:\Program Files\Google\Chrome\Application\chrome.exe' chrome.off
-      - run: npm i --no-save --silent playwright-core@1.63.0
-        working-directory: rig
-      - run: node w3.js
-        working-directory: rig
-        env: { LOUD: "1" }
-        timeout-minutes: 4
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: noedge
-          path: |
-            rig/run/*/shots
-            rig/run/*/*.log
-            rig/run/*/procs.txt
-  window:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with: { go-version-file: go.mod }
-      - run: ./build.sh
-        shell: bash
-      - shell: powershell
-        run: |
-          Set-DisplayResolution -Width 1920 -Height 1080 -Force
-          $k = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
-          "WebView2 before: $((Get-ItemProperty $k -ErrorAction SilentlyContinue).pv)"
-          if (-not (Test-Path $k)) {
-            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile setup.exe
-            Start-Process .\setup.exe -ArgumentList '/silent', '/install' -Wait
-          }
-          "WebView2 now: $((Get-ItemProperty $k -ErrorAction SilentlyContinue).pv)"
-          [Environment]::OSVersion.VersionString
-          $a = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
-          New-Item $a -Force | Out-Null
-          Set-ItemProperty $a -Name 'Pairwren.exe' -Value '--remote-debugging-port=0'
-      - run: npm i --no-save --silent playwright-core@1.63.0
-        working-directory: rig
-      - run: node w1.js
-        working-directory: rig
-        env: { LOUD: "1" }
-        timeout-minutes: 4
-      - if: always()
-        shell: bash
-        working-directory: rig
-        env: { LOUD: "1" }
-        timeout-minutes: 3
-        run: node w2.js
-      - if: always()
-        shell: bash
-        working-directory: rig
-        timeout-minutes: 5
-        run: |
-          for t in t1 t2 t3; do node $t.js > $t.log 2>&1 & done; wait
-          for t in t4 t5 t6 t7; do node $t.js > $t.log 2>&1 & done; wait
-          cat t?.log
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: rig
-          path: |
-            rig/run/*/shots
-            rig/run/*/*.log
