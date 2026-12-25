@@ -3,6 +3,8 @@
 A Windows app that puts Claude and ChatGPT on the same project. They build
 together or race each other, and you play with the result right next to the chat.
 
+**[Download Pairwren for Windows](https://github.com/Bampi1/pairwren/releases/latest)** (free and open source)
+
 ![A snake game running in the preview, next to the conversation in which Claude built it and ChatGPT reviewed it](docs/build.png)
 
 Pairwren runs the official command-line agents on your PC: Claude Code for Claude
@@ -12,7 +14,9 @@ to version 0.2.1.
 
 ## Use it
 
-1. Open `Pairwren.exe`. It is not code-signed, so Windows may show a SmartScreen warning.
+1. Download the zip from the [latest release](https://github.com/Bampi1/pairwren/releases/latest),
+   extract it and open `Pairwren.exe`. It is not code-signed, so Windows may show a
+   SmartScreen warning.
 2. Follow the steps on the first screen to install and sign in to both agents.
    These are Claude Code and Codex, which are separate from the Claude and
    ChatGPT desktop apps.
